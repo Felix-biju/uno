@@ -11,16 +11,59 @@ DRAW_VALUES = {
     "wild_draw10": 10,
 }
 
-DEFAULT_RULES = {
+NORMAL_RULES = {
+    "stack_draw_cards": False,
+    "seven_swap": False,
+    "zero_pass": False,
+    "mercy_limit": 0,
+}
+
+NO_MERCY_RULES = {
     "stack_draw_cards": True,
     "seven_swap": True,
     "zero_pass": True,
     "mercy_limit": 25,  # 0 disables elimination
 }
 
+DEFAULT_RULES = NO_MERCY_RULES
+
+CARD_NAMES = {
+    "skip": "Skip",
+    "reverse": "Reverse",
+    "draw2": "+2",
+    "draw4": "+4",
+    "discard_all": "Discard All",
+    "wild": "Wild",
+    "wild_draw4": "Wild +4",
+    "wild_draw6": "Wild +6",
+    "wild_draw10": "Wild +10",
+    "wild_reverse_draw4": "Reverse +4",
+    "wild_color_roulette": "Color Roulette",
+}
+
 
 def make_card(color: str, value: str) -> dict:
     return {"id": uuid.uuid4().hex[:8], "color": color, "value": value}
+
+
+def format_card(card: dict) -> str:
+    label = CARD_NAMES.get(card["value"], str(card["value"]).upper())
+    if card["color"] == "wild":
+        return label
+    return f"{card['color'].capitalize()} {label}"
+
+
+def push_event(room: dict, text: str, kind: str = "info"):
+    """Record a short live caption event for the table feed."""
+    room["event_seq"] = room.get("event_seq", 0) + 1
+    events = room.setdefault("events", [])
+    events.append({
+        "id": room["event_seq"],
+        "text": text,
+        "kind": kind,
+    })
+    if len(events) > 15:
+        del events[:-15]
 
 
 def create_deck(include_no_mercy: bool = True) -> list[dict]:
@@ -49,11 +92,23 @@ def create_deck(include_no_mercy: bool = True) -> list[dict]:
     return deck
 
 
-def create_room(room_code: str, mode: str = "human_only", rules: dict | None = None) -> dict:
+def create_room(
+    room_code: str,
+    mode: str = "human_only",
+    rules: dict | None = None,
+    variant: str = "no_mercy",
+) -> dict:
+    clean_variant = "normal" if variant == "normal" else "no_mercy"
+    effective_rules = (
+        dict(NORMAL_RULES)
+        if clean_variant == "normal"
+        else {**NO_MERCY_RULES, **(rules or {})}
+    )
     return {
         "room_code": room_code,
         "mode": mode,  # "human_only" | "vs_bot" | "mixed"
-        "rules": {**DEFAULT_RULES, **(rules or {})},
+        "variant": clean_variant,  # "normal" | "no_mercy"
+        "rules": effective_rules,
         "players": [],  # [{"id": str, "name": str, "is_bot": bool, "eliminated": bool}]
         "hands": {},
         "deck": [],
@@ -65,6 +120,8 @@ def create_room(room_code: str, mode: str = "human_only", rules: dict | None = N
         "pending_draw_min_value": 0,  # For equal-or-higher stacking
         "status": "waiting",  # "waiting" | "playing" | "finished"
         "winner": None,
+        "event_seq": 0,
+        "events": [],
     }
 
 
@@ -87,12 +144,7 @@ def start_game(room: dict) -> dict:
     if len(room["players"]) < 2:
         raise ValueError("Need at least 2 players to start.")
 
-    include_nm = any([
-        room["rules"]["stack_draw_cards"],
-        room["rules"]["seven_swap"],
-        room["rules"]["zero_pass"],
-        room["rules"]["mercy_limit"] > 0,
-    ])
+    include_nm = room.get("variant", "no_mercy") == "no_mercy"
     room["deck"] = create_deck(include_no_mercy=include_nm)
     room["discard_pile"] = []
     room["hands"] = {}
@@ -101,6 +153,7 @@ def start_game(room: dict) -> dict:
     room["pending_draw"] = 0
     room["pending_draw_min_value"] = 0
     room["winner"] = None
+    room["events"] = []
     room["status"] = "playing"
 
     for p in room["players"]:
@@ -115,6 +168,13 @@ def start_game(room: dict) -> dict:
 
     room["discard_pile"].append(first_card)
     room["active_color"] = first_card["color"]
+
+    mode_label = "No Mercy" if include_nm else "Normal"
+    push_event(
+        room,
+        f"{mode_label} match started! {format_card(first_card)} flips first",
+        kind="start",
+    )
     return room
 
 
@@ -145,17 +205,30 @@ def is_valid_move(card: dict, room: dict) -> bool:
     return card["color"] == room["active_color"] or card["value"] == top["value"]
 
 
-def check_mercy_elimination(room: dict, player_id: str):
+def check_mercy_elimination(room: dict, player_id: str) -> bool:
     limit = room["rules"]["mercy_limit"]
     if limit > 0 and len(room["hands"][player_id]) >= limit:
+        eliminated_name = player_id
         for p in room["players"]:
             if p["id"] == player_id:
                 p["eliminated"] = True
+                eliminated_name = p["name"]
                 break
+        push_event(room, f"{eliminated_name} is OUT! ({limit}+ cards)", kind="out")
         active = [p for p in room["players"] if not p["eliminated"]]
         if len(active) == 1:
             room["status"] = "finished"
             room["winner"] = active[0]["name"]
+            push_event(room, f"{active[0]['name']} wins by knockout!", kind="win")
+        return True
+    return False
+
+
+def _player_name(room: dict, player_id: str) -> str:
+    for p in room["players"]:
+        if p["id"] == player_id:
+            return p["name"]
+    return "Player"
 
 
 def play_card(
@@ -178,6 +251,9 @@ def play_card(
     if not is_valid_move(card, room):
         raise ValueError("Invalid move.")
 
+    actor = current_player["name"]
+    prev_pending = room["pending_draw"]
+
     # Play card
     hand.remove(card)
     room["discard_pile"].append(card)
@@ -190,37 +266,68 @@ def play_card(
 
     val = card["value"]
     steps = 1
+    caption = None
+    caption_kind = "info"
 
     # Discard All: drop all other cards of the same color
     if val == "discard_all":
+        before = len(hand)
         room["hands"][player_id] = [c for c in hand if c["color"] != card["color"]]
+        dropped = before - len(room["hands"][player_id]) + 1
+        caption = f"{actor} discarded {dropped} {card['color'].capitalize()} cards!"
+        caption_kind = "discard"
 
     # Win check
     if len(room["hands"][player_id]) == 0:
         room["status"] = "finished"
-        room["winner"] = current_player["name"]
+        room["winner"] = actor
+        push_event(room, f"{actor} played {format_card(card)} and WON!", kind="win")
         return room
 
     # Special card effects
     if val == "skip":
         steps = 2
+        skipped = room["players"][next_active_index(room, 1)]["name"]
+        caption = f"{actor} skipped {skipped}!"
+        caption_kind = "skip"
     elif val == "reverse":
-        if sum(1 for p in room["players"] if not p["eliminated"]) == 2:
+        active_count = sum(1 for p in room["players"] if not p["eliminated"])
+        if active_count == 2:
             steps = 2  # Reverse acts as Skip in 2-player games
+            skipped = room["players"][next_active_index(room, 1)]["name"]
+            caption = f"{actor} reversed & skipped {skipped}!"
+            caption_kind = "reverse"
         else:
             room["direction"] *= -1
+            caption = f"{actor} changed direction!"
+            caption_kind = "reverse"
     elif val in DRAW_VALUES:
         draw_amt = DRAW_VALUES[val]
         room["pending_draw"] += draw_amt
         room["pending_draw_min_value"] = draw_amt
         if val == "wild_reverse_draw4":
             room["direction"] *= -1
+            caption = (
+                f"{actor} reversed & stacked +{draw_amt} (now +{room['pending_draw']})!"
+                if prev_pending > 0
+                else f"{actor} reversed & dealt +{room['pending_draw']} ({chosen_color.capitalize()})!"
+            )
+        elif prev_pending > 0:
+            caption = f"{actor} stacked +{draw_amt} → now +{room['pending_draw']}!"
+        elif card["color"] == "wild":
+            caption = f"{actor} dealt +{room['pending_draw']} & picked {chosen_color.capitalize()}!"
+        else:
+            caption = f"{actor} dealt +{room['pending_draw']}!"
+        caption_kind = "draw"
     elif val == "7" and room["rules"]["seven_swap"] and swap_target_id:
         if swap_target_id in room["hands"] and swap_target_id != player_id:
+            target_name = _player_name(room, swap_target_id)
             room["hands"][player_id], room["hands"][swap_target_id] = (
                 room["hands"][swap_target_id],
                 room["hands"][player_id],
             )
+            caption = f"{actor} exchanged hands with {target_name}!"
+            caption_kind = "swap"
     elif val == "0" and room["rules"]["zero_pass"]:
         active_ids = [p["id"] for p in room["players"] if not p["eliminated"]]
         n = len(active_ids)
@@ -228,6 +335,18 @@ def play_card(
         for i, pid in enumerate(active_ids):
             prev_idx = (i - room["direction"]) % n
             room["hands"][pid] = old_hands[active_ids[prev_idx]]
+        caption = f"{actor} played 0 — everyone passed hands!"
+        caption_kind = "swap"
+    elif card["color"] == "wild":
+        caption = f"{actor} played {format_card(card)} → {chosen_color.capitalize()}"
+        caption_kind = "wild"
+
+    if caption:
+        push_event(room, caption, kind=caption_kind)
+
+    # Emit UNO! callout if someone is down to 1 card (note: 7/0 may swap/pass hands!)
+    if len(room["hands"][player_id]) == 1:
+        push_event(room, f"{actor} has UNO! (1 card left)", kind="uno")
 
     room["turn_index"] = next_active_index(room, steps)
     return room
@@ -240,12 +359,18 @@ def draw_card(room: dict, player_id: str) -> dict:
     if current_player["id"] != player_id:
         raise ValueError("Not your turn.")
 
+    actor = current_player["name"]
     if room["pending_draw"] > 0:
-        room["hands"][player_id].extend(draw_from_deck(room, room["pending_draw"]))
+        amount = room["pending_draw"]
+        drawn = draw_from_deck(room, amount)
+        room["hands"][player_id].extend(drawn)
         room["pending_draw"] = 0
         room["pending_draw_min_value"] = 0
+        push_event(room, f"{actor} drew {len(drawn)} penalty cards!", kind="draw")
     else:
-        room["hands"][player_id].extend(draw_from_deck(room, 1))
+        drawn = draw_from_deck(room, 1)
+        room["hands"][player_id].extend(drawn)
+        push_event(room, f"{actor} drew a card", kind="info")
 
     check_mercy_elimination(room, player_id)
     if room["status"] == "playing":
@@ -258,6 +383,7 @@ def get_player_view(room: dict, player_id: str) -> dict:
     return {
         "room_code": room["room_code"],
         "mode": room["mode"],
+        "variant": room.get("variant", "no_mercy"),
         "status": room["status"],
         "winner": room["winner"],
         "rules": room["rules"],
@@ -265,6 +391,7 @@ def get_player_view(room: dict, player_id: str) -> dict:
         "top_card": room["discard_pile"][-1] if room["discard_pile"] else None,
         "pending_draw": room["pending_draw"],
         "direction": room["direction"],
+        "events": room.get("events", [])[-5:],
         "current_turn": (
             room["players"][room["turn_index"]]["id"]
             if room["players"] and room["status"] == "playing"

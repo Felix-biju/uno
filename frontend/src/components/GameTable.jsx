@@ -10,6 +10,8 @@ import {
   PlayIcon,
   PlayerAvatar,
   RotateIcon,
+  SkullIcon,
+  SwapIcon,
   TrophyIcon,
 } from "./Icons";
 
@@ -187,6 +189,46 @@ function OrbitRing({ direction, activeColor, flipKey }) {
   );
 }
 
+const CAPTION_ICONS = {
+  swap: SwapIcon,
+  reverse: RotateIcon,
+  skip: SkullIcon,
+  draw: FlameIcon,
+  out: SkullIcon,
+  win: TrophyIcon,
+  uno: FlameIcon,
+  discard: CardsIcon,
+  wild: CardsIcon,
+  start: PlayIcon,
+  info: CardsIcon,
+};
+
+function LiveCaptions({ events = [] }) {
+  if (!events.length) return null;
+  const latest = events[events.length - 1];
+  const prev = events.length > 1 ? events[events.length - 2] : null;
+  const IconComp = CAPTION_ICONS[latest.kind] || CardsIcon;
+
+  return (
+    <div className="live-captions" aria-live="polite" aria-atomic="true">
+      {prev && (
+        <div className="live-caption-prev" key={`prev-${prev.id}`}>
+          {prev.text}
+        </div>
+      )}
+      <div
+        className={`live-caption-pill live-caption-pill--${latest.kind || "info"}`}
+        key={`cur-${latest.id}`}
+      >
+        <span className="live-caption-icon">
+          <IconComp size={14} />
+        </span>
+        <span className="live-caption-text">{latest.text}</span>
+      </div>
+    </div>
+  );
+}
+
 function VictoryConfetti() {
   const pieces = useMemo(
     () =>
@@ -315,6 +357,14 @@ export default function GameTable({
         <header className="game-topbar">
           <div className="topbar-left">
             <span className="topbar-room-badge">{gameState.room_code}</span>
+            <span
+              className={`variant-badge ${
+                gameState.variant === "normal" ? "variant-badge--normal" : "variant-badge--nomercy"
+              }`}
+            >
+              {gameState.variant === "normal" ? <CardsIcon size={12} /> : <FlameIcon size={12} />}
+              {gameState.variant === "normal" ? "Normal" : "No Mercy"}
+            </span>
             <span className="active-color-pill">
               <span className="color-dot" />
               {activeColor}
@@ -479,6 +529,9 @@ export default function GameTable({
                 </div>
               </div>
             </div>
+
+            {/* Live Action Captions */}
+            <LiveCaptions events={gameState.events} />
 
             {/* Turn Indicator */}
             <div className={`turn-status-pill ${isMyTurn ? "turn-status-pill--mine" : ""}`}>

@@ -22,6 +22,7 @@ app.add_middleware(
 
 class CreateRoomRequest(BaseModel):
     mode: str = "human_only"  # "human_only" | "vs_bot" | "mixed"
+    variant: str = "no_mercy"  # "normal" | "no_mercy"
     rules: dict | None = None
 
 
@@ -37,9 +38,9 @@ class ConnectionManager:
             if code not in self.rooms:
                 return code
 
-    def create_room(self, mode: str, rules: dict | None) -> dict:
+    def create_room(self, mode: str, rules: dict | None, variant: str = "no_mercy") -> dict:
         code = self.generate_code()
-        room = game_engine.create_room(code, mode=mode, rules=rules)
+        room = game_engine.create_room(code, mode=mode, rules=rules, variant=variant)
         self.rooms[code] = room
         self.connections[code] = {}
         return room
@@ -102,8 +103,13 @@ def read_root():
 
 @app.post("/rooms")
 def create_room(req: CreateRoomRequest):
-    room = manager.create_room(mode=req.mode, rules=req.rules)
-    return {"room_code": room["room_code"], "mode": room["mode"], "rules": room["rules"]}
+    room = manager.create_room(mode=req.mode, rules=req.rules, variant=req.variant)
+    return {
+        "room_code": room["room_code"],
+        "mode": room["mode"],
+        "variant": room["variant"],
+        "rules": room["rules"],
+    }
 
 
 @app.get("/rooms")
@@ -112,6 +118,7 @@ def list_rooms():
         {
             "room_code": r["room_code"],
             "mode": r["mode"],
+            "variant": r.get("variant", "no_mercy"),
             "status": r["status"],
             "player_count": len(r["players"]),
         }

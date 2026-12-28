@@ -48,13 +48,13 @@ export function useGame() {
     };
   }, []);
 
-  const createRoom = async (mode, rules, playerName) => {
+  const createRoom = async (mode, rules, playerName, variant = "no_mercy") => {
     setError("");
     try {
       const res = await fetch(`${API_URL}/rooms`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ mode, rules }),
+        body: JSON.stringify({ mode, rules, variant }),
       });
       if (!res.ok) throw new Error("Failed to create room");
       const data = await res.json();

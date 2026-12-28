@@ -1,6 +1,7 @@
 import Card from "./Cards";
 import {
   BotIcon,
+  CardsIcon,
   FlameIcon,
   PlayIcon,
   RotateIcon,
@@ -40,6 +41,8 @@ export default function HomeView({
   setRoomInput,
   mode,
   setMode,
+  variant,
+  onVariantChange,
   rules,
   setRules,
   onCreateRoom,
@@ -153,7 +156,31 @@ export default function HomeView({
             </div>
 
             <div>
-              <span className="field-label">Room Mode</span>
+              <span className="field-label">Game Mode</span>
+              <div className="mode-grid">
+                <button
+                  type="button"
+                  onClick={() => onVariantChange("normal")}
+                  className={`mode-card ${variant === "normal" ? "mode-card--active-blue" : ""}`}
+                >
+                  <CardsIcon size={22} />
+                  <span>Normal</span>
+                  <span className="mode-card-sub">Classic deck • No KO</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onVariantChange("no_mercy")}
+                  className={`mode-card ${variant === "no_mercy" ? "mode-card--active-red" : ""}`}
+                >
+                  <FlameIcon size={22} />
+                  <span>No Mercy</span>
+                  <span className="mode-card-sub">+10 stacks • 25 KO</span>
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <span className="field-label">Players</span>
               <div className="mode-grid">
                 <button
                   type="button"
@@ -176,64 +203,88 @@ export default function HomeView({
               </div>
             </div>
 
-            <div className="rules-box">
-              <span className="field-label" style={{ marginBottom: 2 }}>
-                House Rules
-              </span>
-              {RULE_ITEMS.map(({ key, title, sub, bg, icon }) => (
-                <label key={key} className="rule-row">
+            {variant === "normal" ? (
+              <div className="rules-box">
+                <span className="field-label" style={{ marginBottom: 2 }}>
+                  Classic UNO Rules
+                </span>
+                <div className="rule-row" style={{ cursor: "default" }}>
                   <span className="rule-info">
-                    <span className="rule-icon-badge" style={{ background: bg }}>
-                      {icon}
+                    <span
+                      className="rule-icon-badge"
+                      style={{ background: "linear-gradient(135deg, #2563eb, #1d4ed8)" }}
+                    >
+                      <CardsIcon size={15} />
                     </span>
                     <span className="rule-text">
-                      <span className="rule-title">{title}</span>
-                      <span className="rule-sub">{sub}</span>
+                      <span className="rule-title">Standard 108-Card Deck</span>
+                      <span className="rule-sub">
+                        0–9, Skip, Reverse, +2, Wild &amp; Wild +4 only — no +6/+10, no swaps, no KO
+                      </span>
+                    </span>
+                  </span>
+                </div>
+              </div>
+            ) : (
+              <div className="rules-box">
+                <span className="field-label" style={{ marginBottom: 2 }}>
+                  No Mercy Rules
+                </span>
+                {RULE_ITEMS.map(({ key, title, sub, bg, icon }) => (
+                  <label key={key} className="rule-row">
+                    <span className="rule-info">
+                      <span className="rule-icon-badge" style={{ background: bg }}>
+                        {icon}
+                      </span>
+                      <span className="rule-text">
+                        <span className="rule-title">{title}</span>
+                        <span className="rule-sub">{sub}</span>
+                      </span>
+                    </span>
+                    <input
+                      type="checkbox"
+                      className="toggle-input"
+                      checked={rules[key]}
+                      onChange={(e) => setRules({ ...rules, [key]: e.target.checked })}
+                    />
+                    <span className="toggle-track">
+                      <span className="toggle-thumb" />
+                    </span>
+                  </label>
+                ))}
+
+                <label className="rule-row">
+                  <span className="rule-info">
+                    <span
+                      className="rule-icon-badge"
+                      style={{ background: "linear-gradient(135deg, #f59e0b, #b45309)" }}
+                    >
+                      <SkullIcon size={15} />
+                    </span>
+                    <span className="rule-text">
+                      <span className="rule-title">25-Card Mercy Rule</span>
+                      <span className="rule-sub">Eliminated at 25+ cards</span>
                     </span>
                   </span>
                   <input
                     type="checkbox"
                     className="toggle-input"
-                    checked={rules[key]}
-                    onChange={(e) => setRules({ ...rules, [key]: e.target.checked })}
+                    checked={rules.mercy_limit === 25}
+                    onChange={(e) =>
+                      setRules({ ...rules, mercy_limit: e.target.checked ? 25 : 0 })
+                    }
                   />
                   <span className="toggle-track">
                     <span className="toggle-thumb" />
                   </span>
                 </label>
-              ))}
-
-              <label className="rule-row">
-                <span className="rule-info">
-                  <span
-                    className="rule-icon-badge"
-                    style={{ background: "linear-gradient(135deg, #f59e0b, #b45309)" }}
-                  >
-                    <SkullIcon size={15} />
-                  </span>
-                  <span className="rule-text">
-                    <span className="rule-title">25-Card Mercy Rule</span>
-                    <span className="rule-sub">Eliminated at 25+ cards</span>
-                  </span>
-                </span>
-                <input
-                  type="checkbox"
-                  className="toggle-input"
-                  checked={rules.mercy_limit === 25}
-                  onChange={(e) =>
-                    setRules({ ...rules, mercy_limit: e.target.checked ? 25 : 0 })
-                  }
-                />
-                <span className="toggle-track">
-                  <span className="toggle-thumb" />
-                </span>
-              </label>
-            </div>
+              </div>
+            )}
 
             <button
               type="button"
               disabled={!name.trim()}
-              onClick={() => onCreateRoom(mode, rules, name)}
+              onClick={() => onCreateRoom(mode, rules, name, variant)}
               className="btn btn-primary"
               style={{ width: "100%", padding: "13px 18px", fontSize: "1rem" }}
             >

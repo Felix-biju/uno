@@ -24,12 +24,32 @@ export default function App() {
   const [name, setName] = useState("");
   const [roomInput, setRoomInput] = useState("");
   const [mode, setMode] = useState("mixed");
+  const [variant, setVariant] = useState("no_mercy");
   const [rules, setRules] = useState({
     stack_draw_cards: true,
     seven_swap: true,
     zero_pass: true,
     mercy_limit: 25,
   });
+
+  const handleVariantChange = (nextVariant) => {
+    setVariant(nextVariant);
+    if (nextVariant === "normal") {
+      setRules({
+        stack_draw_cards: false,
+        seven_swap: false,
+        zero_pass: false,
+        mercy_limit: 0,
+      });
+    } else {
+      setRules({
+        stack_draw_cards: true,
+        seven_swap: true,
+        zero_pass: true,
+        mercy_limit: 25,
+      });
+    }
+  };
 
   return (
     <>
@@ -47,6 +67,8 @@ export default function App() {
           setRoomInput={setRoomInput}
           mode={mode}
           setMode={setMode}
+          variant={variant}
+          onVariantChange={handleVariantChange}
           rules={rules}
           setRules={setRules}
           onCreateRoom={createRoom}

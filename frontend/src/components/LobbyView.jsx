@@ -2,6 +2,7 @@ import { useState } from "react";
 import Card from "./Cards";
 import {
   BotIcon,
+  CardsIcon,
   CheckIcon,
   CopyIcon,
   FlameIcon,
@@ -78,6 +79,14 @@ export default function LobbyView({
 
           {/* Active Rules Summary */}
           <div className="lobby-rules-chips">
+            <span
+              className={`rule-chip ${
+                gameState.variant === "normal" ? "rule-chip--normal" : "rule-chip--nomercy"
+              }`}
+            >
+              {gameState.variant === "normal" ? <CardsIcon size={13} /> : <FlameIcon size={13} />}
+              {gameState.variant === "normal" ? "Normal" : "No Mercy"}
+            </span>
             <span className="rule-chip">
               {gameState.mode === "human_only" ? <UsersIcon size={13} /> : <BotIcon size={13} />}
               {gameState.mode === "human_only" ? "Humans Only" : "Bots Allowed"}
