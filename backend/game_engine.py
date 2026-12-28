@@ -1,7 +1,9 @@
 import random
+import time
 import uuid
 
 COLORS = ["red", "blue", "green", "yellow"]
+UNO_TIMER_SECONDS = 5.0
 DRAW_VALUES = {
     "draw2": 2,
     "draw4": 4,
@@ -122,6 +124,8 @@ def create_room(
         "winner": None,
         "event_seq": 0,
         "events": [],
+        "uno_windows": {},  # player_id -> {"token": str, "deadline": float}
+        "uno_called": set(),  # players who safely called UNO while at 1 card
     }
 
 
@@ -154,6 +158,8 @@ def start_game(room: dict) -> dict:
     room["pending_draw_min_value"] = 0
     room["winner"] = None
     room["events"] = []
+    room["uno_windows"] = {}
+    room["uno_called"] = set()
     room["status"] = "playing"
 
     for p in room["players"]:
@@ -229,6 +235,87 @@ def _player_name(room: dict, player_id: str) -> str:
         if p["id"] == player_id:
             return p["name"]
     return "Player"
+
+
+def _sync_uno_windows(room: dict) -> list[dict]:
+    """
+    Open a timed UNO window for any active player who just hit 1 card
+    (and clear windows/safe flags for anyone no longer at 1 card).
+    Returns newly opened windows: [{"player_id": str, "token": str}].
+    """
+    windows = room.setdefault("uno_windows", {})
+    called = room.setdefault("uno_called", set())
+    newly_opened = []
+    now = time.time()
+
+    for p in room["players"]:
+        pid = p["id"]
+        count = len(room["hands"].get(pid, []))
+        if p["eliminated"] or count != 1 or room["status"] != "playing":
+            windows.pop(pid, None)
+            called.discard(pid)
+            continue
+
+        if pid not in windows and pid not in called:
+            token = uuid.uuid4().hex[:8]
+            windows[pid] = {
+                "token": token,
+                "deadline": now + UNO_TIMER_SECONDS,
+            }
+            newly_opened.append({"player_id": pid, "token": token})
+
+    return newly_opened
+
+
+def call_uno(room: dict, player_id: str) -> dict:
+    if room["status"] != "playing":
+        raise ValueError("Game is not active.")
+    hand = room["hands"].get(player_id)
+    if hand is None:
+        raise ValueError("Player not in game.")
+    if len(hand) != 1:
+        raise ValueError("You can only call UNO when you have 1 card.")
+
+    windows = room.setdefault("uno_windows", {})
+    called = room.setdefault("uno_called", set())
+    if player_id in called:
+        return room
+
+    windows.pop(player_id, None)
+    called.add(player_id)
+    push_event(room, f"{_player_name(room, player_id)} called UNO!", kind="uno")
+    return room
+
+
+def apply_uno_penalty(room: dict, player_id: str, token: str) -> bool:
+    """
+    Penalize a player who failed to call UNO before their timer expired.
+    Returns True if penalty was applied, False if cancelled/already called.
+    """
+    if room.get("status") != "playing":
+        return False
+    windows = room.get("uno_windows", {})
+    win = windows.get(player_id)
+    if not win or win.get("token") != token:
+        return False
+
+    hand = room["hands"].get(player_id, [])
+    player = next((p for p in room["players"] if p["id"] == player_id), None)
+    if not player or player["eliminated"] or len(hand) != 1:
+        windows.pop(player_id, None)
+        return False
+
+    windows.pop(player_id, None)
+    room.setdefault("uno_called", set()).discard(player_id)
+    drawn = draw_from_deck(room, 2)
+    hand.extend(drawn)
+    push_event(
+        room,
+        f"{player['name']} forgot UNO! +{len(drawn)} penalty cards!",
+        kind="draw",
+    )
+    check_mercy_elimination(room, player_id)
+    return True
 
 
 def play_card(
@@ -344,9 +431,8 @@ def play_card(
     if caption:
         push_event(room, caption, kind=caption_kind)
 
-    # Emit UNO! callout if someone is down to 1 card (note: 7/0 may swap/pass hands!)
-    if len(room["hands"][player_id]) == 1:
-        push_event(room, f"{actor} has UNO! (1 card left)", kind="uno")
+    # Open UNO call timers for any active player now at 1 card
+    _sync_uno_windows(room)
 
     room["turn_index"] = next_active_index(room, steps)
     return room
@@ -373,6 +459,7 @@ def draw_card(room: dict, player_id: str) -> dict:
         push_event(room, f"{actor} drew a card", kind="info")
 
     check_mercy_elimination(room, player_id)
+    _sync_uno_windows(room)
     if room["status"] == "playing":
         room["turn_index"] = next_active_index(room, 1)
     return room
@@ -380,6 +467,18 @@ def draw_card(room: dict, player_id: str) -> dict:
 
 def get_player_view(room: dict, player_id: str) -> dict:
     """Personalized state so opponents' cards remain hidden."""
+    now = time.time()
+    windows = room.get("uno_windows", {})
+    called = room.get("uno_called", set())
+    my_win = windows.get(player_id)
+    uno_window = None
+    if my_win and room["status"] == "playing":
+        uno_window = {
+            "token": my_win["token"],
+            "remaining_ms": max(0, int((my_win["deadline"] - now) * 1000)),
+            "total_ms": int(UNO_TIMER_SECONDS * 1000),
+        }
+
     return {
         "room_code": room["room_code"],
         "mode": room["mode"],
@@ -392,6 +491,8 @@ def get_player_view(room: dict, player_id: str) -> dict:
         "pending_draw": room["pending_draw"],
         "direction": room["direction"],
         "events": room.get("events", [])[-5:],
+        "uno_window": uno_window,
+        "you_called_uno": player_id in called,
         "current_turn": (
             room["players"][room["turn_index"]]["id"]
             if room["players"] and room["status"] == "playing"
@@ -405,6 +506,8 @@ def get_player_view(room: dict, player_id: str) -> dict:
                 "is_bot": p["is_bot"],
                 "eliminated": p["eliminated"],
                 "card_count": len(room["hands"].get(p["id"], [])),
+                "uno_safe": p["id"] in called,
+                "uno_urgent": p["id"] in windows,
             }
             for p in room["players"]
         ],

@@ -103,6 +103,7 @@ export function useGame() {
         swap_target_id: swapTargetId,
       }),
     drawCard: () => send({ action: "draw_card" }),
+    callUno: () => send({ action: "call_uno" }),
     sendChat: (text) => send({ action: "chat_message", text }),
   };
 }

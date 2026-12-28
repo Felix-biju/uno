@@ -17,6 +17,7 @@ export default function App() {
     startGame,
     playCard,
     drawCard,
+    callUno,
     sendChat,
   } = useGame();
 
@@ -91,6 +92,7 @@ export default function App() {
           onStartGame={startGame}
           onPlayCard={playCard}
           onDrawCard={drawCard}
+          onCallUno={callUno}
           onSendChat={sendChat}
         />
       )}

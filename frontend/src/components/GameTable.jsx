@@ -229,6 +229,46 @@ function LiveCaptions({ events = [] }) {
   );
 }
 
+function UnoCallButton({ unoWindow, onCallUno }) {
+  const serverRemaining = unoWindow?.remaining_ms ?? 0;
+  const totalMs = unoWindow?.total_ms ?? 5000;
+
+  const [deadline] = useState(() => Date.now() + serverRemaining);
+  const [remainingMs, setRemainingMs] = useState(serverRemaining);
+
+  useEffect(() => {
+    const id = setInterval(() => {
+      const left = Math.max(0, deadline - Date.now());
+      setRemainingMs(left);
+      if (left <= 0) clearInterval(id);
+    }, 50);
+
+    return () => clearInterval(id);
+  }, [deadline]);
+
+  const pct = totalMs > 0 ? Math.max(0, Math.min(100, (remainingMs / totalMs) * 100)) : 0;
+  const isCritical = remainingMs <= 2000;
+
+  return (
+    <button
+      type="button"
+      onClick={onCallUno}
+      className={`uno-call-btn ${isCritical ? "uno-call-btn--critical" : ""}`}
+    >
+      <span className="uno-call-btn-row">
+        <span className="uno-call-btn-label">CALL UNO!</span>
+        <span className="uno-call-btn-time">{(remainingMs / 1000).toFixed(1)}s</span>
+      </span>
+      <span className="uno-call-timer-track" aria-hidden="true">
+        <span
+          className="uno-call-timer-fill"
+          style={{ width: `${pct}%` }}
+        />
+      </span>
+    </button>
+  );
+}
+
 function VictoryConfetti() {
   const pieces = useMemo(
     () =>
@@ -271,6 +311,7 @@ export default function GameTable({
   onStartGame,
   onPlayCard,
   onDrawCard,
+  onCallUno,
   onSendChat,
 }) {
   const [wildCard, setWildCard] = useState(null);
@@ -427,7 +468,15 @@ export default function GameTable({
                         "--mobile-arc-y": `${pos.mobileY}px`,
                       }}
                     >
-                      {isUno && <span className="uno-callout-badge">UNO!</span>}
+                      {isUno && (
+                        <span
+                          className={`uno-callout-badge ${
+                            p.uno_safe ? "uno-callout-badge--safe" : ""
+                          }`}
+                        >
+                          {p.uno_safe ? "UNO ✓" : "UNO!"}
+                        </span>
+                      )}
 
                       <div className="opponent-header">
                         <PlayerAvatar name={p.name} isBot={p.is_bot} size="sm" seed={p.id} />
@@ -614,10 +663,22 @@ export default function GameTable({
 
         {/* Bottom Player Hand Fan Dock */}
         <footer className="hand-dock">
+          {gameState.uno_window && gameState.status === "playing" && (
+            <UnoCallButton
+              key={gameState.uno_window.token}
+              unoWindow={gameState.uno_window}
+              onCallUno={onCallUno}
+            />
+          )}
+
           <div className="hand-meta-bar">
             <span className="hand-count-label">
               <CardsIcon size={14} /> Your Hand ({myCount})
             </span>
+
+            {myCount === 1 && gameState.you_called_uno && (
+              <span className="uno-safe-pill">UNO SAFE ✓</span>
+            )}
 
             {mercyLimit > 0 && (
               <div className="mercy-meter" title={`Eliminated at ${mercyLimit} cards`}>

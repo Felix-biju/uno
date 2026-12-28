@@ -1,6 +1,7 @@
 import asyncio
 import random
 import string
+import time
 import uuid
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -31,6 +32,8 @@ class ConnectionManager:
         self.rooms: dict[str, dict] = {}
         # room_code -> { player_id: WebSocket }
         self.connections: dict[str, dict[str, WebSocket]] = {}
+        # track scheduled UNO timer tokens so we never spawn duplicates
+        self.uno_tokens: set[tuple[str, str, str]] = set()
 
     def generate_code(self) -> str:
         while True:
@@ -65,6 +68,51 @@ class ConnectionManager:
             except Exception:
                 conns.pop(pid, None)
 
+    def schedule_uno_timers(self, room_code: str):
+        room = self.rooms.get(room_code)
+        if not room or room["status"] != "playing":
+            return
+        windows = room.get("uno_windows", {})
+        for pid, win in list(windows.items()):
+            token = win["token"]
+            key = (room_code, pid, token)
+            if key in self.uno_tokens:
+                continue
+            self.uno_tokens.add(key)
+            player = next((p for p in room["players"] if p["id"] == pid), None)
+            if player and player["is_bot"]:
+                asyncio.create_task(self._bot_call_uno(room_code, pid, token))
+            else:
+                delay = max(0.0, win["deadline"] - time.time())
+                asyncio.create_task(self._uno_timeout(room_code, pid, token, delay))
+
+    async def _bot_call_uno(self, room_code: str, player_id: str, token: str):
+        try:
+            await asyncio.sleep(random.uniform(0.8, 1.5))
+            room = self.rooms.get(room_code)
+            if not room or room["status"] != "playing":
+                return
+            win = room.get("uno_windows", {}).get(player_id)
+            if not win or win.get("token") != token:
+                return
+            game_engine.call_uno(room, player_id)
+            await self.broadcast_state(room_code)
+        except ValueError:
+            pass
+        finally:
+            self.uno_tokens.discard((room_code, player_id, token))
+
+    async def _uno_timeout(self, room_code: str, player_id: str, token: str, delay: float):
+        try:
+            await asyncio.sleep(delay)
+            room = self.rooms.get(room_code)
+            if not room:
+                return
+            if game_engine.apply_uno_penalty(room, player_id, token):
+                await self.broadcast_state(room_code)
+        finally:
+            self.uno_tokens.discard((room_code, player_id, token))
+
     async def run_bot_turns(self, room_code: str):
         """Automatically execute consecutive bot turns with a natural delay."""
         room = self.rooms.get(room_code)
@@ -90,6 +138,7 @@ class ConnectionManager:
             except ValueError:
                 game_engine.draw_card(room, current["id"])
 
+            self.schedule_uno_timers(room_code)
             await self.broadcast_state(room_code)
 
 
@@ -183,13 +232,19 @@ async def websocket_endpoint(websocket: WebSocket, room_code: str, player_name: 
                         chosen_color=data.get("chosen_color"),
                         swap_target_id=data.get("swap_target_id"),
                     )
+                    manager.schedule_uno_timers(room_code)
                     await manager.broadcast_state(room_code)
                     asyncio.create_task(manager.run_bot_turns(room_code))
 
                 elif action == "draw_card":
                     game_engine.draw_card(room, player_id)
+                    manager.schedule_uno_timers(room_code)
                     await manager.broadcast_state(room_code)
                     asyncio.create_task(manager.run_bot_turns(room_code))
+
+                elif action == "call_uno":
+                    game_engine.call_uno(room, player_id)
+                    await manager.broadcast_state(room_code)
 
                 elif action == "chat_message":
                     text = str(data.get("text", "")).strip()
@@ -207,4 +262,6 @@ async def websocket_endpoint(websocket: WebSocket, room_code: str, player_name: 
         manager.connections[room_code].pop(player_id, None)
         room["players"] = [p for p in room["players"] if p["id"] != player_id]
         room["hands"].pop(player_id, None)
+        room.get("uno_windows", {}).pop(player_id, None)
+        room.get("uno_called", set()).discard(player_id)
         await manager.broadcast_state(room_code)
