@@ -1,7 +1,31 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 
-const API_URL = "http://127.0.0.1:8000";
-const WS_URL = "ws://127.0.0.1:8000";
+function resolveEndpoints() {
+  const configured = import.meta.env.VITE_API_URL?.trim().replace(/\/+$/, "");
+  if (configured) {
+    const wsBase = configured.replace(/^http/i, "ws");
+    return { apiUrl: configured, wsUrl: wsBase };
+  }
+
+  if (typeof window !== "undefined") {
+    if (!import.meta.env.DEV) {
+      const wsProto = window.location.protocol === "https:" ? "wss:" : "ws:";
+      return {
+        apiUrl: window.location.origin,
+        wsUrl: `${wsProto}//${window.location.host}`,
+      };
+    }
+    const host = window.location.hostname || "127.0.0.1";
+    return {
+      apiUrl: `http://${host}:8000`,
+      wsUrl: `ws://${host}:8000`,
+    };
+  }
+
+  return { apiUrl: "http://127.0.0.1:8000", wsUrl: "ws://127.0.0.1:8000" };
+}
+
+const { apiUrl: API_URL, wsUrl: WS_URL } = resolveEndpoints();
 
 export function useGame() {
   const [gameState, setGameState] = useState(null);

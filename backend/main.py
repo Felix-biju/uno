@@ -1,10 +1,14 @@
 import asyncio
+import os
 import random
 import string
 import time
 import uuid
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException
+from pathlib import Path
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 import game_engine
@@ -12,13 +16,18 @@ import bot_ai
 
 app = FastAPI()
 
+raw_origins = os.getenv("CORS_ORIGINS", "*").strip()
+cors_origins = [o.strip() for o in raw_origins.split(",") if o.strip()] if raw_origins else ["*"]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173"],
-    allow_credentials=True,
+    allow_origins=cors_origins,
+    allow_credentials="*" not in cors_origins,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+FRONTEND_DIST = Path(__file__).resolve().parent.parent / "frontend" / "dist"
 
 
 class CreateRoomRequest(BaseModel):
@@ -167,8 +176,16 @@ class ConnectionManager:
 manager = ConnectionManager()
 
 
+@app.get("/health")
+def health_check():
+    return {"status": "ok"}
+
+
 @app.get("/")
 def read_root():
+    index_file = FRONTEND_DIST / "index.html"
+    if index_file.is_file():
+        return FileResponse(index_file)
     return {"message": "UNO backend is running!"}
 
 
@@ -358,3 +375,19 @@ async def websocket_endpoint(websocket: WebSocket, room_code: str, player_name: 
         room.get("uno_called", set()).discard(player_id)
         manager.ensure_host(room)
         await manager.broadcast_state(room_code)
+
+
+# Serve built React frontend in single-service production deployments
+if (FRONTEND_DIST / "assets").is_dir():
+    app.mount("/assets", StaticFiles(directory=FRONTEND_DIST / "assets"), name="assets")
+
+
+@app.get("/{full_path:path}")
+def serve_spa(full_path: str):
+    if not FRONTEND_DIST.is_dir():
+        return {"message": "UNO backend is running!"}
+    dist_root = FRONTEND_DIST.resolve()
+    candidate = (dist_root / full_path).resolve()
+    if candidate.is_file() and candidate.is_relative_to(dist_root):
+        return FileResponse(candidate)
+    return FileResponse(dist_root / "index.html")
