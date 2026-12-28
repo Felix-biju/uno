@@ -164,6 +164,33 @@ button:disabled {
   to { transform: rotate(0deg); }
 }
 
+@keyframes dashFlowCW {
+  from { stroke-dashoffset: 0; }
+  to { stroke-dashoffset: -80; }
+}
+
+@keyframes dashFlowCCW {
+  from { stroke-dashoffset: 0; }
+  to { stroke-dashoffset: 80; }
+}
+
+@keyframes reverseRipple {
+  0% {
+    opacity: 0.9;
+    transform: scale(0.96);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.13);
+  }
+}
+
+@keyframes dirBadgePop {
+  0% { transform: scale(1); }
+  35% { transform: scale(1.14); }
+  100% { transform: scale(1); }
+}
+
 @keyframes cardPopIn {
   0% {
     opacity: 0;
@@ -1120,14 +1147,34 @@ button:disabled {
 .direction-pill {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 5px 10px;
+  gap: 6px;
+  padding: 5px 11px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--active-color);
   font-size: 0.74rem;
-  font-weight: 700;
-  color: #dbe4ec;
+  font-weight: 800;
+  color: #f1f5f9;
+  box-shadow: 0 0 12px var(--active-glow);
+}
+
+.direction-pill--flash {
+  animation: dirBadgePop 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.direction-pill-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--active-color);
+}
+
+.direction-pill-icon--cw {
+  animation: spinCW 5s linear infinite;
+}
+
+.direction-pill-icon--ccw {
+  animation: spinCCW 5s linear infinite;
 }
 
 .game-main {
@@ -1149,37 +1196,57 @@ button:disabled {
   min-width: 0;
 }
 
-/* Opponents Arc */
-.opponents-row {
-  width: 100%;
-  display: flex;
-  align-items: flex-start;
-  justify-content: center;
-  flex-wrap: wrap;
-  gap: 14px;
-  padding: 4px 8px;
-  z-index: 6;
-}
-
-.opponent-pod {
+/* Circular Table Ring Stage */
+.table-ring-stage {
   position: relative;
+  width: 100%;
+  max-width: 880px;
+  min-height: 410px;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
+  justify-content: flex-end;
+  padding: 96px clamp(110px, 12vw, 150px) 26px;
+}
+
+.table-ring-stage--single {
+  min-height: 390px;
+  padding: 108px 36px 24px;
+}
+
+/* Opponents Arc */
+.opponents-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 12;
+}
+
+.opponent-pod {
+  position: absolute;
+  left: var(--seat-x, 50%);
+  top: var(--seat-y, 12%);
+  transform: translate(-50%, -50%);
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
   min-width: 122px;
-  padding: 10px 14px;
+  padding: 9px 13px;
   border-radius: 20px;
-  background: rgba(9, 17, 22, 0.68);
-  border: 1.5px solid rgba(255, 255, 255, 0.12);
-  backdrop-filter: blur(10px);
-  transition: transform 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease;
+  background: rgba(9, 17, 22, 0.78);
+  border: 1.5px solid rgba(255, 255, 255, 0.15);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 12px 26px rgba(0, 0, 0, 0.42);
+  transition: left 0.35s ease, top 0.35s ease, transform 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease;
 }
 
 .opponent-pod--active {
   border-color: #ffca28;
-  transform: translateY(-4px) scale(1.03);
+  transform: translate(-50%, -50%) scale(1.06);
   animation: turnPulse 1.8s ease-in-out infinite;
+  z-index: 15;
 }
 
 .opponent-pod--eliminated {
@@ -1327,23 +1394,53 @@ button:disabled {
 
 .orbit-svg {
   position: absolute;
-  inset: -14px;
-  width: calc(100% + 28px);
-  height: calc(100% + 28px);
+  inset: -19px;
+  width: calc(100% + 38px);
+  height: calc(100% + 38px);
   pointer-events: none;
-  z-index: 1;
+  z-index: 9;
+  overflow: visible;
 }
 
-.orbit-ring-spin-cw {
-  transform-box: view-box;
-  transform-origin: 300px 150px;
-  animation: spinCW 22s linear infinite;
+.orbit-dash-cw {
+  animation: dashFlowCW 2.4s linear infinite;
 }
 
-.orbit-ring-spin-ccw {
+.orbit-dash-ccw {
+  animation: dashFlowCCW 2.4s linear infinite;
+}
+
+.reverse-ripple-ring {
   transform-box: view-box;
   transform-origin: 300px 150px;
-  animation: spinCCW 22s linear infinite;
+  animation: reverseRipple 0.75s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.reverse-flash-pill {
+  position: absolute;
+  bottom: -16px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 16;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(8, 14, 20, 0.88);
+  border: 1.5px solid var(--active-color);
+  color: #fff;
+  font-family: var(--font-display);
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5), 0 0 16px var(--active-glow);
+  pointer-events: none;
+}
+
+.reverse-flash-pill--pop {
+  animation: dirBadgePop 0.45s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .deck-stack-btn {
@@ -1498,6 +1595,7 @@ button:disabled {
 /* Side Chat Panel */
 .chat-panel {
   width: 280px;
+  height: min(420px, 60dvh);
   max-height: 440px;
   align-self: center;
   background: rgba(10, 17, 23, 0.78);
@@ -1516,6 +1614,7 @@ button:disabled {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-shrink: 0;
   padding: 11px 14px;
   background: rgba(255, 255, 255, 0.04);
   border-bottom: 1px solid rgba(255, 255, 255, 0.09);
@@ -1526,14 +1625,30 @@ button:disabled {
   color: var(--text-muted);
 }
 
+.chat-close-btn {
+  display: none;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 8px;
+  color: #e2e8f0;
+  width: 28px;
+  height: 28px;
+  align-items: center;
+  justify-content: center;
+  font-size: 1rem;
+  line-height: 1;
+  padding: 0;
+}
+
 .chat-messages {
-  flex: 1;
-  min-height: 180px;
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
   padding: 12px;
   display: flex;
   flex-direction: column;
   gap: 8px;
+  overscroll-behavior: contain;
 }
 
 .chat-empty {
@@ -1561,10 +1676,11 @@ button:disabled {
 
 .chat-form {
   display: flex;
+  flex-shrink: 0;
   gap: 7px;
   padding: 10px;
   border-top: 1px solid rgba(255, 255, 255, 0.09);
-  background: rgba(0, 0, 0, 0.22);
+  background: rgba(0, 0, 0, 0.28);
 }
 
 .chat-input {
@@ -1587,21 +1703,81 @@ button:disabled {
   display: none;
 }
 
+.chat-backdrop {
+  display: none;
+}
+
 @media (max-width: 980px) {
   .game-main {
     flex-direction: column;
     align-items: center;
   }
+  .chat-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: rgba(3, 8, 12, 0.58);
+    backdrop-filter: blur(4px);
+    z-index: 80;
+  }
   .chat-panel {
-    width: 100%;
-    max-width: 580px;
-    max-height: 240px;
+    position: fixed;
+    left: 12px;
+    right: 12px;
+    bottom: max(12px, env(safe-area-inset-bottom));
+    width: auto;
+    max-width: 560px;
+    height: min(62dvh, 430px);
+    max-height: calc(100dvh - 80px);
+    margin: 0 auto;
+    background: rgba(11, 18, 24, 0.96);
+    border-color: rgba(255, 255, 255, 0.2);
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.72);
+    z-index: 90;
+    animation: modalIn 0.22s cubic-bezier(0.22, 1, 0.36, 1) forwards;
   }
   .chat-panel--collapsed {
     display: none;
   }
+  .chat-close-btn {
+    display: inline-flex;
+  }
   .chat-toggle-fab {
     display: inline-flex;
+  }
+  .chat-input {
+    font-size: 16px;
+  }
+}
+
+@media (max-width: 780px) {
+  .table-ring-stage,
+  .table-ring-stage--single {
+    min-height: 0;
+    padding: 8px 0 18px;
+    gap: 14px;
+    justify-content: flex-start;
+  }
+  .opponents-layer {
+    position: static;
+    width: 100%;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 0 6px;
+  }
+  .opponent-pod {
+    position: relative;
+    left: auto;
+    top: auto;
+    transform: translateY(var(--mobile-arc-y, 0px));
+    min-width: 108px;
+    padding: 8px 11px;
+  }
+  .opponent-pod--active {
+    transform: translateY(calc(var(--mobile-arc-y, 0px) - 4px)) scale(1.04);
   }
 }
 

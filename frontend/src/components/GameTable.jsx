@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Card, { CardBack } from "./Cards";
 import { isCardPlayable } from "../utils/gameUtils";
 import {
@@ -50,59 +50,139 @@ function OpponentMiniFan({ count }) {
   );
 }
 
-function OrbitRing({ direction, activeColor }) {
+function getSeatPositions(count) {
+  if (count <= 0) return [];
+  if (count === 1) return [{ x: 50, y: 12, mobileY: 0 }];
+  if (count === 2) {
+    return [
+      { x: 26, y: 15, mobileY: 8 },
+      { x: 74, y: 15, mobileY: 8 },
+    ];
+  }
+  if (count === 3) {
+    return [
+      { x: 10, y: 50, mobileY: 12 },
+      { x: 50, y: 11, mobileY: 0 },
+      { x: 90, y: 50, mobileY: 12 },
+    ];
+  }
+  if (count === 4) {
+    return [
+      { x: 10, y: 55, mobileY: 12 },
+      { x: 30, y: 13, mobileY: 0 },
+      { x: 70, y: 13, mobileY: 0 },
+      { x: 90, y: 55, mobileY: 12 },
+    ];
+  }
+
+  // 5+ opponents evenly curved along a wide upper semicircle
+  const startDeg = 176;
+  const endDeg = 364;
+  return Array.from({ length: count }).map((_, i) => {
+    const t = i / (count - 1);
+    const deg = startDeg + t * (endDeg - startDeg);
+    const rad = (deg * Math.PI) / 180;
+    const x = 50 + Math.cos(rad) * 41;
+    const y = 55 + Math.sin(rad) * 43;
+    const mobileY = Math.round(Math.abs(t - 0.5) * 20);
+    return { x, y, mobileY };
+  });
+}
+
+function OrbitRing({ direction, activeColor, flipKey }) {
   const strokeColor = COLOR_HEX_MAP[activeColor] || "#ffca28";
-  const spinClass = direction === -1 ? "orbit-ring-spin-ccw" : "orbit-ring-spin-cw";
+  const isCCW = direction === -1;
+  // Exact oval perimeter around the outside of the wood rail (centered at 300, 150)
+  const orbitPath = isCCW
+    ? "M 300 10 A 290 140 0 1 0 300.1 10 Z"
+    : "M 300 10 A 290 140 0 1 1 299.9 10 Z";
+  const dashClass = isCCW ? "orbit-dash-ccw" : "orbit-dash-cw";
+  const dur = 8.4;
+  const arrowCount = 4;
 
   return (
-    <svg className="orbit-svg" viewBox="0 0 600 300" preserveAspectRatio="none" aria-hidden="true">
+    <svg className="orbit-svg" viewBox="0 0 600 300" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
       <defs>
-        <filter id="ringGlow" x="-20%" y="-20%" width="140%" height="140%">
-          <feGaussianBlur stdDeviation="3" result="blur" />
+        <filter id="ringGlow" x="-25%" y="-25%" width="150%" height="150%">
+          <feGaussianBlur stdDeviation="3.5" result="blur" />
           <feMerge>
             <feMergeNode in="blur" />
             <feMergeNode in="SourceGraphic" />
           </feMerge>
         </filter>
       </defs>
-      {/* Subtle outer orbit guide */}
+
+      {/* Brief expanding ripple when direction flips */}
+      {flipKey > 0 && (
+        <ellipse
+          key={`ripple-${flipKey}`}
+          className="reverse-ripple-ring"
+          cx="300"
+          cy="150"
+          rx="290"
+          ry="140"
+          fill="none"
+          stroke={strokeColor}
+          strokeWidth="6"
+          filter="url(#ringGlow)"
+        />
+      )}
+
+      {/* Subtle soft base rail */}
       <ellipse
         cx="300"
         cy="150"
-        rx="288"
-        ry="138"
+        rx="290"
+        ry="140"
         fill="none"
         stroke={strokeColor}
-        strokeOpacity="0.28"
-        strokeWidth="3"
-        strokeDasharray="16 14"
+        strokeOpacity="0.24"
+        strokeWidth="6"
+      />
+
+      {/* Animated marching-dash track gliding CW or CCW */}
+      <ellipse
+        cx="300"
+        cy="150"
+        rx="290"
+        ry="140"
+        fill="none"
+        stroke={strokeColor}
+        strokeOpacity="0.72"
+        strokeWidth="3.5"
+        strokeDasharray="18 22"
+        strokeLinecap="round"
+        className={dashClass}
         filter="url(#ringGlow)"
       />
-      {/* Rotating marker ticks inside SVG using circular dash animation feel */}
-      <g className={spinClass} style={{ transformOrigin: "300px 150px" }}>
-        <circle
-          cx="300"
-          cy="150"
-          r="116"
-          fill="none"
-          stroke={strokeColor}
-          strokeOpacity="0.22"
-          strokeWidth="2"
-          strokeDasharray="10 18"
-        />
-        {/* Arrowhead hints */}
-        {direction === 1 ? (
-          <>
-            <polygon points="300,29 312,34 300,39" fill={strokeColor} opacity="0.7" />
-            <polygon points="300,271 288,266 300,261" fill={strokeColor} opacity="0.7" />
-          </>
-        ) : (
-          <>
-            <polygon points="300,29 288,34 300,39" fill={strokeColor} opacity="0.7" />
-            <polygon points="300,271 312,266 300,261" fill={strokeColor} opacity="0.7" />
-          </>
-        )}
-      </g>
+
+      {/* High-contrast chevrons physically orbiting the table */}
+      {Array.from({ length: arrowCount }).map((_, idx) => {
+        const begin = `-${((idx / arrowCount) * dur).toFixed(2)}s`;
+        return (
+          <g key={`${direction}-${idx}`} filter="url(#ringGlow)">
+            <path
+              d="M -10 -8 L 8 0 L -10 8 L -5 0 Z"
+              fill={strokeColor}
+              stroke="#0a1015"
+              strokeWidth="2.4"
+              strokeLinejoin="round"
+            />
+            <path
+              d="M -5 -4 L 4 0 L -5 4 L -2.5 0 Z"
+              fill="#ffffff"
+              opacity="0.88"
+            />
+            <animateMotion
+              dur={`${dur}s`}
+              repeatCount="indefinite"
+              rotate="auto"
+              begin={begin}
+              path={orbitPath}
+            />
+          </g>
+        );
+      })}
     </svg>
   );
 }
@@ -155,11 +235,38 @@ export default function GameTable({
   const [swapCard, setSwapCard] = useState(null);
   const [chatInput, setChatInput] = useState("");
   const [mobileChatOpen, setMobileChatOpen] = useState(false);
+  const [flipKey, setFlipKey] = useState(0);
+  const prevDirectionRef = useRef(gameState.direction);
+  const chatEndRef = useRef(null);
+
+  useEffect(() => {
+    if (prevDirectionRef.current !== gameState.direction) {
+      prevDirectionRef.current = gameState.direction;
+      setFlipKey((k) => k + 1);
+    }
+  }, [gameState.direction]);
+
+  useEffect(() => {
+    chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [chat.length, mobileChatOpen]);
 
   const isMyTurn = gameState.current_turn === playerId;
   const activeColor = gameState.active_color || "yellow";
   const themeClass = `theme-${activeColor}`;
-  const opponents = gameState.players.filter((p) => p.id !== playerId);
+
+  // Seat opponents in actual clockwise turn order relative to you
+  const opponents = useMemo(() => {
+    const players = gameState.players || [];
+    const myIdx = players.findIndex((p) => p.id === playerId);
+    if (myIdx === -1) return players.filter((p) => p.id !== playerId);
+    const ordered = [];
+    for (let step = 1; step < players.length; step++) {
+      ordered.push(players[(myIdx + step) % players.length]);
+    }
+    return ordered;
+  }, [gameState.players, playerId]);
+
+  const seatPositions = useMemo(() => getSeatPositions(opponents.length), [opponents.length]);
   const currentTurnPlayer = gameState.players.find((p) => p.id === gameState.current_turn);
   const mercyLimit = gameState.rules?.mercy_limit || 0;
   const myCount = gameState.your_hand.length;
@@ -212,9 +319,19 @@ export default function GameTable({
               <span className="color-dot" />
               {activeColor}
             </span>
-            <span className="direction-pill" title="Turn order direction">
-              <RotateIcon size={14} ccw={gameState.direction === -1} />
-              {gameState.direction === 1 ? "Clockwise" : "Reverse"}
+            <span
+              key={`dir-pill-${flipKey}`}
+              className={`direction-pill ${flipKey > 0 ? "direction-pill--flash" : ""}`}
+              title="Turn order direction"
+            >
+              <span
+                className={`direction-pill-icon ${
+                  gameState.direction === -1 ? "direction-pill-icon--ccw" : "direction-pill-icon--cw"
+                }`}
+              >
+                <RotateIcon size={14} ccw={gameState.direction === -1} />
+              </span>
+              {gameState.direction === 1 ? "Clockwise" : "Counter-CW"}
             </span>
           </div>
 
@@ -235,104 +352,129 @@ export default function GameTable({
         {/* Main Arena */}
         <main className="game-main">
           <div className="table-stage">
-            {/* Opponents Row */}
-            <div className="opponents-row">
-              {opponents.map((p) => {
-                const isTurn = gameState.current_turn === p.id && gameState.status === "playing";
-                const isUno = !p.eliminated && p.card_count === 1;
-                const isDanger = mercyLimit > 0 && p.card_count >= mercyLimit - 5 && !p.eliminated;
+            {/* Circular Table Stage: Opponents curved around the felt oval */}
+            <div
+              className={`table-ring-stage ${
+                opponents.length <= 1 ? "table-ring-stage--single" : ""
+              }`}
+            >
+              <div className="opponents-layer">
+                {opponents.map((p, idx) => {
+                  const isTurn = gameState.current_turn === p.id && gameState.status === "playing";
+                  const isUno = !p.eliminated && p.card_count === 1;
+                  const isDanger = mercyLimit > 0 && p.card_count >= mercyLimit - 5 && !p.eliminated;
+                  const pos = seatPositions[idx] || { x: 50, y: 12, mobileY: 0 };
 
-                return (
-                  <div
-                    key={p.id}
-                    className={`opponent-pod ${isTurn ? "opponent-pod--active" : ""} ${
-                      p.eliminated ? "opponent-pod--eliminated" : ""
-                    }`}
-                  >
-                    {isUno && <span className="uno-callout-badge">UNO!</span>}
+                  return (
+                    <div
+                      key={p.id}
+                      className={`opponent-pod ${isTurn ? "opponent-pod--active" : ""} ${
+                        p.eliminated ? "opponent-pod--eliminated" : ""
+                      }`}
+                      style={{
+                        "--seat-x": `${pos.x}%`,
+                        "--seat-y": `${pos.y}%`,
+                        "--mobile-arc-y": `${pos.mobileY}px`,
+                      }}
+                    >
+                      {isUno && <span className="uno-callout-badge">UNO!</span>}
 
-                    <div className="opponent-header">
-                      <PlayerAvatar name={p.name} isBot={p.is_bot} size="sm" seed={p.id} />
-                      <div style={{ minWidth: 0 }}>
-                        <div className="opponent-name">{p.name}</div>
-                        <div className="opponent-meta">
-                          {p.is_bot && <BotIcon size={11} />}
-                          <span>{isTurn ? "Playing..." : p.is_bot ? "Bot" : "Player"}</span>
+                      <div className="opponent-header">
+                        <PlayerAvatar name={p.name} isBot={p.is_bot} size="sm" seed={p.id} />
+                        <div style={{ minWidth: 0 }}>
+                          <div className="opponent-name">{p.name}</div>
+                          <div className="opponent-meta">
+                            {p.is_bot && <BotIcon size={11} />}
+                            <span>{isTurn ? "Playing..." : p.is_bot ? "Bot" : "Player"}</span>
+                          </div>
                         </div>
                       </div>
-                    </div>
 
-                    <div style={{ display: "flex", alignItems: "center", justifyContent: "center" }}>
-                      <OpponentMiniFan count={p.card_count} />
-                      <span
-                        className={`card-count-pill ${isDanger ? "card-count-pill--danger" : ""}`}
-                      >
-                        {p.card_count}
-                      </span>
-                    </div>
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "center" }}>
+                        <OpponentMiniFan count={p.card_count} />
+                        <span
+                          className={`card-count-pill ${isDanger ? "card-count-pill--danger" : ""}`}
+                        >
+                          {p.card_count}
+                        </span>
+                      </div>
 
-                    {p.eliminated && <span className="eliminated-stamp">OUT</span>}
-                  </div>
-                );
-              })}
-            </div>
-
-            {/* Center Felt Oval Table */}
-            <div className="felt-arena-wrap">
-              {gameState.pending_draw > 0 && (
-                <div className="penalty-banner">
-                  <FlameIcon size={15} />
-                  <span>
-                    STACK ACTIVE: +{gameState.pending_draw} CARDS
-                  </span>
-                </div>
-              )}
-
-              <div className="felt-oval">
-                <OrbitRing direction={gameState.direction} activeColor={activeColor} />
-
-                {/* Draw Deck Stack */}
-                <button
-                  type="button"
-                  onClick={onDrawCard}
-                  disabled={!isMyTurn || gameState.status !== "playing"}
-                  className="deck-stack-btn"
-                  aria-label={
-                    gameState.pending_draw > 0
-                      ? `Draw ${gameState.pending_draw} penalty cards`
-                      : "Draw a card"
-                  }
-                >
-                  <div className="deck-stack-visual">
-                    <div className="deck-layer deck-layer-3">
-                      <CardBack size="lg" />
+                      {p.eliminated && <span className="eliminated-stamp">OUT</span>}
                     </div>
-                    <div className="deck-layer deck-layer-2">
-                      <CardBack size="lg" />
-                    </div>
-                    <div className="deck-layer deck-layer-1">
-                      <CardBack size="lg" />
-                    </div>
-                    <span
-                      className={`deck-action-label ${
-                        gameState.pending_draw > 0 ? "deck-action-label--penalty" : ""
-                      }`}
-                    >
-                      {gameState.pending_draw > 0 ? `DRAW +${gameState.pending_draw}` : "DRAW"}
+                  );
+                })}
+              </div>
+
+              {/* Center Felt Oval Table */}
+              <div className="felt-arena-wrap">
+                {gameState.pending_draw > 0 && (
+                  <div className="penalty-banner">
+                    <FlameIcon size={15} />
+                    <span>
+                      STACK ACTIVE: +{gameState.pending_draw} CARDS
                     </span>
                   </div>
-                </button>
+                )}
 
-                {/* Discard Pile */}
-                <div className="discard-pile">
-                  <div className="discard-ghost-card" aria-hidden="true" />
-                  <div className="discard-top-wrap">
-                    <Card
-                      key={gameState.top_card?.id || "top"}
-                      card={gameState.top_card}
-                      size="lg"
-                      pop
-                    />
+                <div className="felt-oval">
+                  <OrbitRing
+                    direction={gameState.direction}
+                    activeColor={activeColor}
+                    flipKey={flipKey}
+                  />
+
+                  {/* Compact direction pill tucked on the lower rail */}
+                  <span
+                    key={`rail-dir-${flipKey}`}
+                    className={`reverse-flash-pill ${flipKey > 0 ? "reverse-flash-pill--pop" : ""}`}
+                  >
+                    <RotateIcon size={12} ccw={gameState.direction === -1} />
+                    {gameState.direction === 1 ? "CW ↻" : "CCW ↺"}
+                  </span>
+
+                  {/* Draw Deck Stack */}
+                  <button
+                    type="button"
+                    onClick={onDrawCard}
+                    disabled={!isMyTurn || gameState.status !== "playing"}
+                    className="deck-stack-btn"
+                    aria-label={
+                      gameState.pending_draw > 0
+                        ? `Draw ${gameState.pending_draw} penalty cards`
+                        : "Draw a card"
+                    }
+                  >
+                    <div className="deck-stack-visual">
+                      <div className="deck-layer deck-layer-3">
+                        <CardBack size="lg" />
+                      </div>
+                      <div className="deck-layer deck-layer-2">
+                        <CardBack size="lg" />
+                      </div>
+                      <div className="deck-layer deck-layer-1">
+                        <CardBack size="lg" />
+                      </div>
+                      <span
+                        className={`deck-action-label ${
+                          gameState.pending_draw > 0 ? "deck-action-label--penalty" : ""
+                        }`}
+                      >
+                        {gameState.pending_draw > 0 ? `DRAW +${gameState.pending_draw}` : "DRAW"}
+                      </span>
+                    </div>
+                  </button>
+
+                  {/* Discard Pile */}
+                  <div className="discard-pile">
+                    <div className="discard-ghost-card" aria-hidden="true" />
+                    <div className="discard-top-wrap">
+                      <Card
+                        key={gameState.top_card?.id || "top"}
+                        card={gameState.top_card}
+                        size="lg"
+                        pop
+                      />
+                    </div>
                   </div>
                 </div>
               </div>
@@ -363,13 +505,27 @@ export default function GameTable({
             </div>
           </div>
 
-          {/* Side Chat */}
+          {/* Side Chat (becomes a full bottom-sheet drawer on mobile) */}
+          {mobileChatOpen && (
+            <div
+              className="chat-backdrop"
+              onClick={() => setMobileChatOpen(false)}
+              aria-hidden="true"
+            />
+          )}
           <aside className={`chat-panel ${mobileChatOpen ? "" : "chat-panel--collapsed"}`}>
             <div className="chat-header">
               <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                <ChatIcon size={14} /> Table Chat
+                <ChatIcon size={14} /> Table Chat ({chat.length})
               </span>
-              <span style={{ fontSize: "0.7rem", opacity: 0.7 }}>{chat.length}</span>
+              <button
+                type="button"
+                className="chat-close-btn"
+                onClick={() => setMobileChatOpen(false)}
+                aria-label="Close chat"
+              >
+                ×
+              </button>
             </div>
             <div className="chat-messages">
               {chat.length === 0 ? (
@@ -382,6 +538,7 @@ export default function GameTable({
                   </div>
                 ))
               )}
+              <div ref={chatEndRef} />
             </div>
             <form onSubmit={handleSendChat} className="chat-form">
               <input
