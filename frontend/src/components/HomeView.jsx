@@ -43,6 +43,8 @@ export default function HomeView({
   setMode,
   variant,
   onVariantChange,
+  maxPlayers,
+  setMaxPlayers,
   rules,
   setRules,
   onCreateRoom,
@@ -203,6 +205,24 @@ export default function HomeView({
               </div>
             </div>
 
+            <div>
+              <span className="field-label">Max Players ({maxPlayers})</span>
+              <div className="max-players-grid">
+                {[2, 3, 4, 6, 8, 10].map((num) => (
+                  <button
+                    key={num}
+                    type="button"
+                    onClick={() => setMaxPlayers(num)}
+                    className={`max-player-pill ${
+                      maxPlayers === num ? "max-player-pill--active" : ""
+                    }`}
+                  >
+                    {num}
+                  </button>
+                ))}
+              </div>
+            </div>
+
             {variant === "normal" ? (
               <div className="rules-box">
                 <span className="field-label" style={{ marginBottom: 2 }}>
@@ -284,7 +304,7 @@ export default function HomeView({
             <button
               type="button"
               disabled={!name.trim()}
-              onClick={() => onCreateRoom(mode, rules, name, variant)}
+              onClick={() => onCreateRoom(mode, rules, name, variant, maxPlayers)}
               className="btn btn-primary"
               style={{ width: "100%", padding: "13px 18px", fontSize: "1rem" }}
             >

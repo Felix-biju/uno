@@ -24,6 +24,7 @@ app.add_middleware(
 class CreateRoomRequest(BaseModel):
     mode: str = "human_only"  # "human_only" | "vs_bot" | "mixed"
     variant: str = "no_mercy"  # "normal" | "no_mercy"
+    max_players: int = 6
     rules: dict | None = None
 
 
@@ -41,12 +42,33 @@ class ConnectionManager:
             if code not in self.rooms:
                 return code
 
-    def create_room(self, mode: str, rules: dict | None, variant: str = "no_mercy") -> dict:
+    def create_room(
+        self,
+        mode: str,
+        rules: dict | None,
+        variant: str = "no_mercy",
+        max_players: int = 6,
+    ) -> dict:
         code = self.generate_code()
-        room = game_engine.create_room(code, mode=mode, rules=rules, variant=variant)
+        room = game_engine.create_room(
+            code,
+            mode=mode,
+            rules=rules,
+            variant=variant,
+            max_players=max_players,
+        )
         self.rooms[code] = room
         self.connections[code] = {}
         return room
+
+    def ensure_host(self, room: dict):
+        """Ensure host_id points to a remaining human player if one exists."""
+        humans = [p for p in room["players"] if not p["is_bot"]]
+        if not humans:
+            room["host_id"] = None
+            return
+        if not any(p["id"] == room.get("host_id") for p in humans):
+            room["host_id"] = humans[0]["id"]
 
     async def broadcast_state(self, room_code: str):
         room = self.rooms.get(room_code)
@@ -152,11 +174,17 @@ def read_root():
 
 @app.post("/rooms")
 def create_room(req: CreateRoomRequest):
-    room = manager.create_room(mode=req.mode, rules=req.rules, variant=req.variant)
+    room = manager.create_room(
+        mode=req.mode,
+        rules=req.rules,
+        variant=req.variant,
+        max_players=req.max_players,
+    )
     return {
         "room_code": room["room_code"],
         "mode": room["mode"],
         "variant": room["variant"],
+        "max_players": room["max_players"],
         "rules": room["rules"],
     }
 
@@ -168,6 +196,7 @@ def list_rooms():
             "room_code": r["room_code"],
             "mode": r["mode"],
             "variant": r.get("variant", "no_mercy"),
+            "max_players": r.get("max_players", 6),
             "status": r["status"],
             "player_count": len(r["players"]),
         }
@@ -181,19 +210,29 @@ async def websocket_endpoint(websocket: WebSocket, room_code: str, player_name: 
     room_code = room_code.upper()
     room = manager.rooms.get(room_code)
     if not room:
+        await websocket.accept()
+        await websocket.send_json({"type": "error", "message": "Room not found. Check the room code."})
         await websocket.close(code=4004, reason="Room not found")
+        return
+
+    max_players = room.get("max_players", 6)
+    if len(room["players"]) >= max_players:
+        await websocket.accept()
+        await websocket.send_json({"type": "error", "message": f"Room is full ({max_players}/{max_players} players)."})
+        await websocket.close(code=4006, reason="Room is full")
         return
 
     await websocket.accept()
     player_id = uuid.uuid4().hex[:8]
 
-    # Add player to room
+    # Add player to room; first human becomes host (admin)
     room["players"].append({
         "id": player_id,
         "name": player_name,
         "is_bot": False,
         "eliminated": False,
     })
+    manager.ensure_host(room)
     manager.connections[room_code][player_id] = websocket
 
     await websocket.send_json({"type": "joined", "player_id": player_id})
@@ -206,10 +245,14 @@ async def websocket_endpoint(websocket: WebSocket, room_code: str, player_name: 
 
             try:
                 if action == "add_bot":
+                    if player_id != room.get("host_id"):
+                        raise ValueError("Only the host can add bots.")
                     if room["mode"] == "human_only":
                         raise ValueError("Bots are disabled in human-only rooms.")
                     if room["status"] != "waiting":
                         raise ValueError("Cannot add bots after game starts.")
+                    if len(room["players"]) >= room.get("max_players", 6):
+                        raise ValueError(f"Room is full (max {room['max_players']} players).")
                     bot_num = sum(1 for p in room["players"] if p["is_bot"]) + 1
                     room["players"].append({
                         "id": f"bot_{uuid.uuid4().hex[:6]}",
@@ -219,7 +262,56 @@ async def websocket_endpoint(websocket: WebSocket, room_code: str, player_name: 
                     })
                     await manager.broadcast_state(room_code)
 
+                elif action == "remove_player":
+                    if player_id != room.get("host_id"):
+                        raise ValueError("Only the host can remove players or bots.")
+                    if room["status"] != "waiting":
+                        raise ValueError("Cannot remove players while a match is running.")
+                    target_id = data.get("target_id")
+                    if not target_id or target_id == player_id:
+                        raise ValueError("Cannot remove yourself from the lobby.")
+                    target = next((p for p in room["players"] if p["id"] == target_id), None)
+                    if not target:
+                        raise ValueError("Player not found.")
+
+                    room["players"] = [p for p in room["players"] if p["id"] != target_id]
+                    room["hands"].pop(target_id, None)
+                    room.get("uno_windows", {}).pop(target_id, None)
+                    room.get("uno_called", set()).discard(target_id)
+                    manager.ensure_host(room)
+
+                    # Notify & disconnect kicked human player
+                    if not target["is_bot"]:
+                        target_ws = manager.connections.get(room_code, {}).pop(target_id, None)
+                        if target_ws:
+                            try:
+                                await target_ws.send_json({
+                                    "type": "kicked",
+                                    "message": "You were removed from the room by the host.",
+                                })
+                                await target_ws.close(code=4005, reason="Removed by host")
+                            except Exception:
+                                pass
+
+                    await manager.broadcast_state(room_code)
+
+                elif action == "update_max_players":
+                    if player_id != room.get("host_id"):
+                        raise ValueError("Only the host can change the player limit.")
+                    if room["status"] != "waiting":
+                        raise ValueError("Cannot change player limit during a match.")
+                    new_max = int(data.get("max_players", room.get("max_players", 6)))
+                    new_max = max(2, min(10, new_max))
+                    if new_max < len(room["players"]):
+                        raise ValueError(
+                            f"Remove players first — currently {len(room['players'])} seated."
+                        )
+                    room["max_players"] = new_max
+                    await manager.broadcast_state(room_code)
+
                 elif action == "start_game":
+                    if player_id != room.get("host_id"):
+                        raise ValueError("Only the host can start the game.")
                     game_engine.start_game(room)
                     await manager.broadcast_state(room_code)
                     asyncio.create_task(manager.run_bot_turns(room_code))
@@ -264,4 +356,5 @@ async def websocket_endpoint(websocket: WebSocket, room_code: str, player_name: 
         room["hands"].pop(player_id, None)
         room.get("uno_windows", {}).pop(player_id, None)
         room.get("uno_called", set()).discard(player_id)
+        manager.ensure_host(room)
         await manager.broadcast_state(room_code)

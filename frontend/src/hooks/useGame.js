@@ -34,9 +34,16 @@ export function useGame() {
         setGameState(msg.payload);
       } else if (msg.type === "chat") {
         setChat((prev) => [...prev.slice(-49), { sender: msg.sender, text: msg.text }]);
+      } else if (msg.type === "kicked") {
+        setGameState(null);
+        setPlayerId(null);
+        setChat([]);
+        setConnected(false);
+        setError(msg.message || "You were removed from the room.");
+        setTimeout(() => setError(""), 4500);
       } else if (msg.type === "error") {
         setError(msg.message);
-        setTimeout(() => setError(""), 3000);
+        setTimeout(() => setError(""), 3500);
       }
     };
 
@@ -44,17 +51,19 @@ export function useGame() {
       setConnected(false);
       if (event.code === 4004) {
         setError("Room not found. Check the room code.");
+      } else if (event.code === 4006) {
+        setError("Room is full.");
       }
     };
   }, []);
 
-  const createRoom = async (mode, rules, playerName, variant = "no_mercy") => {
+  const createRoom = async (mode, rules, playerName, variant = "no_mercy", maxPlayers = 6) => {
     setError("");
     try {
       const res = await fetch(`${API_URL}/rooms`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ mode, rules, variant }),
+        body: JSON.stringify({ mode, rules, variant, max_players: maxPlayers }),
       });
       if (!res.ok) throw new Error("Failed to create room");
       const data = await res.json();
@@ -94,6 +103,9 @@ export function useGame() {
     joinRoom: connect,
     leaveRoom,
     addBot: () => send({ action: "add_bot" }),
+    removePlayer: (targetId) => send({ action: "remove_player", target_id: targetId }),
+    updateMaxPlayers: (maxPlayers) =>
+      send({ action: "update_max_players", max_players: maxPlayers }),
     startGame: () => send({ action: "start_game" }),
     playCard: (cardId, chosenColor = null, swapTargetId = null) =>
       send({

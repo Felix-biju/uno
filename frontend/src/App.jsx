@@ -14,6 +14,8 @@ export default function App() {
     joinRoom,
     leaveRoom,
     addBot,
+    removePlayer,
+    updateMaxPlayers,
     startGame,
     playCard,
     drawCard,
@@ -26,6 +28,7 @@ export default function App() {
   const [roomInput, setRoomInput] = useState("");
   const [mode, setMode] = useState("mixed");
   const [variant, setVariant] = useState("no_mercy");
+  const [maxPlayers, setMaxPlayers] = useState(6);
   const [rules, setRules] = useState({
     stack_draw_cards: true,
     seven_swap: true,
@@ -70,6 +73,8 @@ export default function App() {
           setMode={setMode}
           variant={variant}
           onVariantChange={handleVariantChange}
+          maxPlayers={maxPlayers}
+          setMaxPlayers={setMaxPlayers}
           rules={rules}
           setRules={setRules}
           onCreateRoom={createRoom}
@@ -81,6 +86,8 @@ export default function App() {
           playerId={playerId}
           onLeave={leaveRoom}
           onAddBot={addBot}
+          onRemovePlayer={removePlayer}
+          onUpdateMaxPlayers={updateMaxPlayers}
           onStartGame={startGame}
         />
       ) : (

@@ -99,6 +99,7 @@ def create_room(
     mode: str = "human_only",
     rules: dict | None = None,
     variant: str = "no_mercy",
+    max_players: int = 6,
 ) -> dict:
     clean_variant = "normal" if variant == "normal" else "no_mercy"
     effective_rules = (
@@ -106,10 +107,13 @@ def create_room(
         if clean_variant == "normal"
         else {**NO_MERCY_RULES, **(rules or {})}
     )
+    clamped_max = max(2, min(10, int(max_players or 6)))
     return {
         "room_code": room_code,
         "mode": mode,  # "human_only" | "vs_bot" | "mixed"
         "variant": clean_variant,  # "normal" | "no_mercy"
+        "max_players": clamped_max,
+        "host_id": None,
         "rules": effective_rules,
         "players": [],  # [{"id": str, "name": str, "is_bot": bool, "eliminated": bool}]
         "hands": {},
@@ -483,6 +487,8 @@ def get_player_view(room: dict, player_id: str) -> dict:
         "room_code": room["room_code"],
         "mode": room["mode"],
         "variant": room.get("variant", "no_mercy"),
+        "max_players": room.get("max_players", 6),
+        "host_id": room.get("host_id"),
         "status": room["status"],
         "winner": room["winner"],
         "rules": room["rules"],

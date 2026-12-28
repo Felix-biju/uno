@@ -5,6 +5,7 @@ import {
   BotIcon,
   CardsIcon,
   ChatIcon,
+  CrownIcon,
   FlameIcon,
   LogoutIcon,
   PlayIcon,
@@ -334,6 +335,8 @@ export default function GameTable({
   }, [chat.length, mobileChatOpen]);
 
   const isMyTurn = gameState.current_turn === playerId;
+  const isHost = gameState.host_id === playerId;
+  const hostPlayer = gameState.players.find((p) => p.id === gameState.host_id);
   const activeColor = gameState.active_color || "yellow";
   const themeClass = `theme-${activeColor}`;
 
@@ -481,7 +484,14 @@ export default function GameTable({
                       <div className="opponent-header">
                         <PlayerAvatar name={p.name} isBot={p.is_bot} size="sm" seed={p.id} />
                         <div style={{ minWidth: 0 }}>
-                          <div className="opponent-name">{p.name}</div>
+                          <div className="opponent-name">
+                          {p.id === gameState.host_id && (
+                            <span className="inline-host-crown" title="Host">
+                              <CrownIcon size={11} />
+                            </span>
+                          )}
+                          {p.name}
+                        </div>
                           <div className="opponent-meta">
                             {p.is_bot && <BotIcon size={11} />}
                             <span>{isTurn ? "Playing..." : p.is_bot ? "Bot" : "Player"}</span>
@@ -757,14 +767,21 @@ export default function GameTable({
                 </h2>
               </div>
               <div style={{ display: "flex", gap: 10, width: "100%" }}>
-                <button
-                  type="button"
-                  onClick={onStartGame}
-                  className="btn btn-gold"
-                  style={{ flex: 1 }}
-                >
-                  <PlayIcon size={15} /> Play Again
-                </button>
+                {isHost ? (
+                  <button
+                    type="button"
+                    onClick={onStartGame}
+                    className="btn btn-gold"
+                    style={{ flex: 1 }}
+                  >
+                    <PlayIcon size={15} /> Play Again
+                  </button>
+                ) : (
+                  <div className="waiting-host-pill" style={{ flex: 1 }}>
+                    <CrownIcon size={13} />
+                    <span>Waiting for {hostPlayer?.name || "host"}...</span>
+                  </div>
+                )}
                 <button
                   type="button"
                   onClick={onLeave}

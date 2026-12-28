@@ -170,3 +170,20 @@ export function PlayIcon({ size = 16 }) {
     </svg>
   );
 }
+
+export function CrownIcon({ size = 13 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M3 18h18l-1.5-10.5-5 4.2L12 5l-2.5 6.7-5-4.2L3 18zm1 2a1 1 0 0 0 0 2h16a1 1 0 1 0 0-2H4z" />
+    </svg>
+  );
+}
+
+export function CloseIcon({ size = 14 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <line x1="18" y1="6" x2="6" y2="18" />
+      <line x1="6" y1="6" x2="18" y2="18" />
+    </svg>
+  );
+}
