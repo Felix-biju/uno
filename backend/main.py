@@ -1,0 +1,203 @@
+import asyncio
+import random
+import string
+import uuid
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel
+
+import game_engine
+import bot_ai
+
+app = FastAPI()
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:5173"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+class CreateRoomRequest(BaseModel):
+    mode: str = "human_only"  # "human_only" | "vs_bot" | "mixed"
+    rules: dict | None = None
+
+
+class ConnectionManager:
+    def __init__(self):
+        self.rooms: dict[str, dict] = {}
+        # room_code -> { player_id: WebSocket }
+        self.connections: dict[str, dict[str, WebSocket]] = {}
+
+    def generate_code(self) -> str:
+        while True:
+            code = "".join(random.choices(string.ascii_uppercase + string.digits, k=4))
+            if code not in self.rooms:
+                return code
+
+    def create_room(self, mode: str, rules: dict | None) -> dict:
+        code = self.generate_code()
+        room = game_engine.create_room(code, mode=mode, rules=rules)
+        self.rooms[code] = room
+        self.connections[code] = {}
+        return room
+
+    async def broadcast_state(self, room_code: str):
+        room = self.rooms.get(room_code)
+        if not room:
+            return
+        conns = self.connections.get(room_code, {})
+        for pid, ws in list(conns.items()):
+            try:
+                view = game_engine.get_player_view(room, pid)
+                await ws.send_json({"type": "state_update", "payload": view})
+            except Exception:
+                conns.pop(pid, None)
+
+    async def broadcast_event(self, room_code: str, event: dict):
+        conns = self.connections.get(room_code, {})
+        for pid, ws in list(conns.items()):
+            try:
+                await ws.send_json(event)
+            except Exception:
+                conns.pop(pid, None)
+
+    async def run_bot_turns(self, room_code: str):
+        """Automatically execute consecutive bot turns with a natural delay."""
+        room = self.rooms.get(room_code)
+        while room and room["status"] == "playing":
+            current = room["players"][room["turn_index"]]
+            if not current["is_bot"]:
+                break
+
+            await asyncio.sleep(1.2)
+            move = bot_ai.choose_move(room, current["id"])
+
+            try:
+                if move["action"] == "play_card":
+                    game_engine.play_card(
+                        room,
+                        current["id"],
+                        move["card_id"],
+                        chosen_color=move.get("chosen_color"),
+                        swap_target_id=move.get("swap_target_id"),
+                    )
+                else:
+                    game_engine.draw_card(room, current["id"])
+            except ValueError:
+                game_engine.draw_card(room, current["id"])
+
+            await self.broadcast_state(room_code)
+
+
+manager = ConnectionManager()
+
+
+@app.get("/")
+def read_root():
+    return {"message": "UNO backend is running!"}
+
+
+@app.post("/rooms")
+def create_room(req: CreateRoomRequest):
+    room = manager.create_room(mode=req.mode, rules=req.rules)
+    return {"room_code": room["room_code"], "mode": room["mode"], "rules": room["rules"]}
+
+
+@app.get("/rooms")
+def list_rooms():
+    return [
+        {
+            "room_code": r["room_code"],
+            "mode": r["mode"],
+            "status": r["status"],
+            "player_count": len(r["players"]),
+        }
+        for r in manager.rooms.values()
+        if r["status"] == "waiting"
+    ]
+
+
+@app.websocket("/ws/{room_code}/{player_name}")
+async def websocket_endpoint(websocket: WebSocket, room_code: str, player_name: str):
+    room_code = room_code.upper()
+    room = manager.rooms.get(room_code)
+    if not room:
+        await websocket.close(code=4004, reason="Room not found")
+        return
+
+    await websocket.accept()
+    player_id = uuid.uuid4().hex[:8]
+
+    # Add player to room
+    room["players"].append({
+        "id": player_id,
+        "name": player_name,
+        "is_bot": False,
+        "eliminated": False,
+    })
+    manager.connections[room_code][player_id] = websocket
+
+    await websocket.send_json({"type": "joined", "player_id": player_id})
+    await manager.broadcast_state(room_code)
+
+    try:
+        while True:
+            data = await websocket.receive_json()
+            action = data.get("action")
+
+            try:
+                if action == "add_bot":
+                    if room["mode"] == "human_only":
+                        raise ValueError("Bots are disabled in human-only rooms.")
+                    if room["status"] != "waiting":
+                        raise ValueError("Cannot add bots after game starts.")
+                    bot_num = sum(1 for p in room["players"] if p["is_bot"]) + 1
+                    room["players"].append({
+                        "id": f"bot_{uuid.uuid4().hex[:6]}",
+                        "name": f"CPU-{bot_num}",
+                        "is_bot": True,
+                        "eliminated": False,
+                    })
+                    await manager.broadcast_state(room_code)
+
+                elif action == "start_game":
+                    game_engine.start_game(room)
+                    await manager.broadcast_state(room_code)
+                    asyncio.create_task(manager.run_bot_turns(room_code))
+
+                elif action == "play_card":
+                    game_engine.play_card(
+                        room,
+                        player_id,
+                        data["card_id"],
+                        chosen_color=data.get("chosen_color"),
+                        swap_target_id=data.get("swap_target_id"),
+                    )
+                    await manager.broadcast_state(room_code)
+                    asyncio.create_task(manager.run_bot_turns(room_code))
+
+                elif action == "draw_card":
+                    game_engine.draw_card(room, player_id)
+                    await manager.broadcast_state(room_code)
+                    asyncio.create_task(manager.run_bot_turns(room_code))
+
+                elif action == "chat_message":
+                    text = str(data.get("text", "")).strip()
+                    if text:
+                        await manager.broadcast_event(room_code, {
+                            "type": "chat",
+                            "sender": player_name,
+                            "text": text[:200],
+                        })
+
+            except ValueError as err:
+                await websocket.send_json({"type": "error", "message": str(err)})
+
+    except WebSocketDisconnect:
+        manager.connections[room_code].pop(player_id, None)
+        room["players"] = [p for p in room["players"] if p["id"] != player_id]
+        room["hands"].pop(player_id, None)
+        await manager.broadcast_state(room_code)
