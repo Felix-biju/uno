@@ -494,7 +494,17 @@ export default function GameTable({
                         </div>
                           <div className="opponent-meta">
                             {p.is_bot && <BotIcon size={11} />}
-                            <span>{isTurn ? "Playing..." : p.is_bot ? "Bot" : "Player"}</span>
+                            <span>
+                              {p.left
+                                ? "Left"
+                                : p.eliminated
+                                ? "Eliminated"
+                                : isTurn
+                                ? "Playing..."
+                                : p.is_bot
+                                ? "Bot"
+                                : "Player"}
+                            </span>
                           </div>
                         </div>
                       </div>
@@ -508,7 +518,11 @@ export default function GameTable({
                         </span>
                       </div>
 
-                      {p.eliminated && <span className="eliminated-stamp">OUT</span>}
+                      {p.eliminated && (
+                        <span className="eliminated-stamp">
+                          {p.left ? "LEFT · OUT" : "OUT"}
+                        </span>
+                      )}
                     </div>
                   );
                 })}

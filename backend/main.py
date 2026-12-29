@@ -71,25 +71,57 @@ class ConnectionManager:
         return room
 
     def ensure_host(self, room: dict):
-        """Ensure host_id points to a remaining human player if one exists."""
-        humans = [p for p in room["players"] if not p["is_bot"]]
+        """Ensure host_id points to a remaining connected human player if one exists."""
+        humans = [p for p in room["players"] if not p["is_bot"] and not p.get("left")]
         if not humans:
             room["host_id"] = None
             return
         if not any(p["id"] == room.get("host_id") for p in humans):
             room["host_id"] = humans[0]["id"]
 
+    async def handle_player_leave(self, room_code: str, player_id: str):
+        """Eliminate/fail a leaving player and keep the match flowing for everyone else."""
+        room = self.rooms.get(room_code)
+        conns = self.connections.get(room_code)
+        if conns is not None:
+            conns.pop(player_id, None)
+        if not room:
+            return
+
+        changed = game_engine.eliminate_leaving_player(room, player_id)
+        if not changed:
+            return
+
+        self.ensure_host(room)
+
+        # Clean up completely empty rooms with no remaining human players
+        remaining_humans = [p for p in room["players"] if not p["is_bot"] and not p.get("left")]
+        if not remaining_humans and not (conns or {}):
+            self.rooms.pop(room_code, None)
+            self.connections.pop(room_code, None)
+            return
+
+        await self.broadcast_state(room_code)
+        if room.get("status") == "playing" and room["players"]:
+            idx = room["turn_index"]
+            if 0 <= idx < len(room["players"]) and room["players"][idx]["is_bot"]:
+                asyncio.create_task(self.run_bot_turns(room_code))
+
     async def broadcast_state(self, room_code: str):
         room = self.rooms.get(room_code)
         if not room:
             return
         conns = self.connections.get(room_code, {})
+        dead_pids = []
         for pid, ws in list(conns.items()):
             try:
                 view = game_engine.get_player_view(room, pid)
                 await ws.send_json({"type": "state_update", "payload": view})
             except Exception:
                 conns.pop(pid, None)
+                dead_pids.append(pid)
+        for pid in dead_pids:
+            await self.handle_player_leave(room_code, pid)
 
     async def broadcast_event(self, room_code: str, event: dict):
         conns = self.connections.get(room_code, {})
@@ -147,12 +179,29 @@ class ConnectionManager:
     async def run_bot_turns(self, room_code: str):
         """Automatically execute consecutive bot turns with a natural delay."""
         room = self.rooms.get(room_code)
-        while room and room["status"] == "playing":
-            current = room["players"][room["turn_index"]]
+        while room and room["status"] == "playing" and room["players"]:
+            idx = room["turn_index"]
+            if not (0 <= idx < len(room["players"])):
+                break
+            current = room["players"][idx]
+            if current["eliminated"]:
+                room["turn_index"] = game_engine.next_active_index(room, 1)
+                continue
             if not current["is_bot"]:
                 break
 
             await asyncio.sleep(1.2)
+            # Re-check room state after sleep in case players left or game ended
+            room = self.rooms.get(room_code)
+            if not room or room["status"] != "playing" or not room["players"]:
+                break
+            idx = room["turn_index"]
+            if not (0 <= idx < len(room["players"])):
+                break
+            current = room["players"][idx]
+            if current["eliminated"] or not current["is_bot"]:
+                continue
+
             move = bot_ai.choose_move(room, current["id"])
 
             try:
@@ -355,6 +404,11 @@ async def websocket_endpoint(websocket: WebSocket, room_code: str, player_name: 
                     game_engine.call_uno(room, player_id)
                     await manager.broadcast_state(room_code)
 
+                elif action == "leave_room":
+                    await manager.handle_player_leave(room_code, player_id)
+                    await websocket.close(code=1000, reason="Left room")
+                    return
+
                 elif action == "chat_message":
                     text = str(data.get("text", "")).strip()
                     if text:
@@ -367,14 +421,10 @@ async def websocket_endpoint(websocket: WebSocket, room_code: str, player_name: 
             except ValueError as err:
                 await websocket.send_json({"type": "error", "message": str(err)})
 
-    except WebSocketDisconnect:
-        manager.connections[room_code].pop(player_id, None)
-        room["players"] = [p for p in room["players"] if p["id"] != player_id]
-        room["hands"].pop(player_id, None)
-        room.get("uno_windows", {}).pop(player_id, None)
-        room.get("uno_called", set()).discard(player_id)
-        manager.ensure_host(room)
-        await manager.broadcast_state(room_code)
+    except (WebSocketDisconnect, Exception):
+        pass
+    finally:
+        await manager.handle_player_leave(room_code, player_id)
 
 
 # Serve built React frontend in single-service production deployments

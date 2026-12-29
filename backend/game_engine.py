@@ -149,6 +149,8 @@ def draw_from_deck(room: dict, count: int) -> list[dict]:
 
 
 def start_game(room: dict) -> dict:
+    # Drop anyone who disconnected/left during the previous match
+    room["players"] = [p for p in room["players"] if not p.get("left")]
     if len(room["players"]) < 2:
         raise ValueError("Need at least 2 players to start.")
 
@@ -168,6 +170,7 @@ def start_game(room: dict) -> dict:
 
     for p in room["players"]:
         p["eliminated"] = False
+        p["left"] = False
         room["hands"][p["id"]] = draw_from_deck(room, 7)
 
     # Flip first non-wild card to start
@@ -213,6 +216,75 @@ def is_valid_move(card: dict, room: dict) -> bool:
     if card["color"] == "wild":
         return True
     return card["color"] == room["active_color"] or card["value"] == top["value"]
+
+
+def eliminate_leaving_player(room: dict, player_id: str) -> bool:
+    """
+    Handle a player leaving or disconnecting.
+    - In the waiting lobby: remove their seat completely.
+    - During an active match: mark them eliminated/failed (`left=True`, `eliminated=True`),
+      return their cards to the deck, advance turn if needed, and declare a winner if only
+      one active player remains.
+    - After a match finishes: mark them `left=True` so they won't be dealt into Play Again.
+    Returns True if room state changed.
+    """
+    player = next((p for p in room["players"] if p["id"] == player_id), None)
+    if not player:
+        return False
+
+    room.get("uno_windows", {}).pop(player_id, None)
+    room.get("uno_called", set()).discard(player_id)
+
+    if room["status"] == "waiting":
+        room["players"] = [p for p in room["players"] if p["id"] != player_id]
+        room["hands"].pop(player_id, None)
+        return True
+
+    if player.get("left"):
+        return False
+
+    player["left"] = True
+    player["eliminated"] = True
+
+    if room["status"] == "finished":
+        room["hands"][player_id] = []
+        return True
+
+    # Active match: recycle their hand back into the deck
+    left_hand = room["hands"].get(player_id, [])
+    if left_hand:
+        room["deck"].extend(left_hand)
+        random.shuffle(room["deck"])
+    room["hands"][player_id] = []
+
+    was_their_turn = (
+        bool(room["players"])
+        and 0 <= room["turn_index"] < len(room["players"])
+        and room["players"][room["turn_index"]]["id"] == player_id
+    )
+    if was_their_turn and room["pending_draw"] > 0:
+        room["pending_draw"] = 0
+        room["pending_draw_min_value"] = 0
+
+    push_event(room, f"{player['name']} left — eliminated!", kind="out")
+
+    active = [p for p in room["players"] if not p["eliminated"]]
+    if len(active) == 1:
+        room["status"] = "finished"
+        room["winner"] = active[0]["name"]
+        room["pending_draw"] = 0
+        room["pending_draw_min_value"] = 0
+        push_event(room, f"{active[0]['name']} wins — last player standing!", kind="win")
+    elif len(active) == 0:
+        room["status"] = "finished"
+        room["winner"] = None
+        room["pending_draw"] = 0
+        room["pending_draw_min_value"] = 0
+    elif was_their_turn:
+        room["turn_index"] = next_active_index(room, 1)
+
+    _sync_uno_windows(room)
+    return True
 
 
 def check_mercy_elimination(room: dict, player_id: str) -> bool:
@@ -411,7 +483,8 @@ def play_card(
             caption = f"{actor} dealt +{room['pending_draw']}!"
         caption_kind = "draw"
     elif val == "7" and room["rules"]["seven_swap"] and swap_target_id:
-        if swap_target_id in room["hands"] and swap_target_id != player_id:
+        target = next((p for p in room["players"] if p["id"] == swap_target_id), None)
+        if swap_target_id in room["hands"] and swap_target_id != player_id and target and not target["eliminated"]:
             target_name = _player_name(room, swap_target_id)
             room["hands"][player_id], room["hands"][swap_target_id] = (
                 room["hands"][swap_target_id],
@@ -511,6 +584,7 @@ def get_player_view(room: dict, player_id: str) -> dict:
                 "name": p["name"],
                 "is_bot": p["is_bot"],
                 "eliminated": p["eliminated"],
+                "left": bool(p.get("left", False)),
                 "card_count": len(room["hands"].get(p["id"], [])),
                 "uno_safe": p["id"] in called,
                 "uno_urgent": p["id"] in windows,

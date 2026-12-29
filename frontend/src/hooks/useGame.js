@@ -104,7 +104,12 @@ export function useGame() {
   };
 
   const leaveRoom = () => {
-    if (wsRef.current) wsRef.current.close();
+    if (wsRef.current) {
+      if (wsRef.current.readyState === WebSocket.OPEN) {
+        wsRef.current.send(JSON.stringify({ action: "leave_room" }));
+      }
+      wsRef.current.close();
+    }
     setGameState(null);
     setPlayerId(null);
     setChat([]);
