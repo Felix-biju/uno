@@ -2255,27 +2255,71 @@ button:disabled {
 .hand-fan-scroll {
   width: 100%;
   overflow-x: auto;
-  overflow-y: visible;
-  padding: 36px 24px 12px;
+  overflow-y: hidden;
+  padding: 36px 24px 38px;
   display: flex;
-  justify-content: center;
+  justify-content: flex-start;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
 }
 
 .hand-fan {
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  min-width: min-content;
+  flex-shrink: 0;
   margin: 0 auto;
+  padding-inline: 10px;
 }
 
 .hand-card-slot {
   position: relative;
+  flex-shrink: 0;
   transition: z-index 0s;
 }
 
 .hand-card-slot:hover {
   z-index: 60 !important;
+}
+
+@media (max-width: 600px) {
+  .hand-dock {
+    padding: 8px 0 14px;
+    gap: 6px;
+  }
+
+  .hand-meta-bar {
+    padding-inline: 14px;
+  }
+
+  .hand-fan-scroll {
+    padding: 28px 18px 36px;
+  }
+
+  .hand-fan {
+    padding-inline: 6px;
+  }
+
+  .hand-card-slot .uno-card {
+    --card-w: 78px;
+    --card-h: 116px;
+    --card-radius: 11px;
+    padding: 4px;
+  }
+
+  .hand-card-slot {
+    margin-left: max(var(--slot-overlap, 8px), -28px) !important;
+  }
+
+  .hand-card-slot:first-child {
+    margin-left: 0 !important;
+  }
+
+  .uno-card--hand.uno-card--playable:hover,
+  .uno-card--hand.uno-card--playable:focus-visible {
+    transform: translateY(-18px) scale(1.06) rotate(0deg) !important;
+  }
 }
 
 /* ============================================

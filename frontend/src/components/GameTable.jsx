@@ -729,6 +729,7 @@ export default function GameTable({
                     className="hand-card-slot"
                     style={{
                       marginLeft: i === 0 ? 0 : overlapPx,
+                      "--slot-overlap": `${overlapPx}px`,
                       zIndex: i + 1,
                     }}
                   >
