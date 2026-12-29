@@ -1879,12 +1879,15 @@ button:disabled {
   box-shadow: 0 0 10px #34d399;
 }
 
-/* Side Chat Panel */
+/* Side Chat Panel — pinned right on desktop so the table stays dead-center */
 .chat-panel {
-  width: 280px;
+  position: absolute;
+  right: 18px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: clamp(236px, 19vw, 280px);
   height: min(420px, 60dvh);
   max-height: 440px;
-  align-self: center;
   background: rgba(10, 17, 23, 0.78);
   border: 1px solid rgba(255, 255, 255, 0.13);
   border-radius: 22px;
@@ -1893,8 +1896,7 @@ button:disabled {
   flex-direction: column;
   overflow: hidden;
   box-shadow: 0 18px 40px rgba(0, 0, 0, 0.42);
-  flex-shrink: 0;
-  z-index: 10;
+  z-index: 25;
 }
 
 .chat-header {
@@ -2009,9 +2011,11 @@ button:disabled {
   }
   .chat-panel {
     position: fixed;
+    top: auto;
     left: 12px;
     right: 12px;
     bottom: max(12px, env(safe-area-inset-bottom));
+    transform: none;
     width: auto;
     max-width: 560px;
     height: min(62dvh, 430px);
