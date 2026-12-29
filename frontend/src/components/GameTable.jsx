@@ -92,22 +92,99 @@ function getSeatPositions(count) {
   });
 }
 
-function OrbitRing({ direction, activeColor, flipKey }) {
+function buildStadiumPath(x, y, w, h, r) {
+  return (
+    `M ${x + w / 2} ${y} ` +
+    `H ${x + w - r} ` +
+    `A ${r} ${r} 0 0 1 ${x + w} ${y + r} ` +
+    `V ${y + h - r} ` +
+    `A ${r} ${r} 0 0 1 ${x + w - r} ${y + h} ` +
+    `H ${x + r} ` +
+    `A ${r} ${r} 0 0 1 ${x} ${y + h - r} ` +
+    `V ${y + r} ` +
+    `A ${r} ${r} 0 0 1 ${x + r} ${y} Z`
+  );
+}
+
+function buildStadiumPathCCW(x, y, w, h, r) {
+  return (
+    `M ${x + w / 2} ${y} ` +
+    `H ${x + r} ` +
+    `A ${r} ${r} 0 0 0 ${x} ${y + r} ` +
+    `V ${y + h - r} ` +
+    `A ${r} ${r} 0 0 0 ${x + r} ${y + h} ` +
+    `H ${x + w - r} ` +
+    `A ${r} ${r} 0 0 0 ${x + w} ${y + h - r} ` +
+    `V ${y + r} ` +
+    `A ${r} ${r} 0 0 0 ${x + w - r} ${y} Z`
+  );
+}
+
+function OrbitRing({ containerRef, direction, activeColor, flipKey }) {
+  const [box, setBox] = useState({ width: 580, height: 270, borderWidth: 10 });
+
+  useEffect(() => {
+    const el = containerRef?.current;
+    if (!el) return;
+
+    const measure = () => {
+      const bw = parseFloat(window.getComputedStyle(el).borderTopWidth) || 0;
+      const width = el.offsetWidth;
+      const height = el.offsetHeight;
+      if (width > 0 && height > 0) {
+        setBox((prev) =>
+          prev.width === width && prev.height === height && prev.borderWidth === bw
+            ? prev
+            : { width, height, borderWidth: bw }
+        );
+      }
+    };
+
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    window.addEventListener("resize", measure);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, [containerRef]);
+
   const strokeColor = COLOR_HEX_MAP[activeColor] || "#ffca28";
   const isCCW = direction === -1;
-  // Exact oval perimeter around the outside of the wood rail (centered at 300, 150)
+  const pad = 22;
+  const { width, height, borderWidth } = box;
+
+  // Trace dead-center along the platform's outer stadium/pill border rail
+  const rectX = pad + borderWidth / 2;
+  const rectY = pad + borderWidth / 2;
+  const rectW = Math.max(10, width - borderWidth);
+  const rectH = Math.max(10, height - borderWidth);
+  const radius = Math.min(rectW, rectH) / 2;
+  const svgW = width + pad * 2;
+  const svgH = height + pad * 2;
+
   const orbitPath = isCCW
-    ? "M 300 10 A 290 140 0 1 0 300.1 10 Z"
-    : "M 300 10 A 290 140 0 1 1 299.9 10 Z";
-  const dashClass = isCCW ? "orbit-dash-ccw" : "orbit-dash-cw";
+    ? buildStadiumPathCCW(rectX, rectY, rectW, rectH, radius)
+    : buildStadiumPath(rectX, rectY, rectW, rectH, radius);
   const dur = 8.4;
   const arrowCount = 4;
 
   return (
-    <svg className="orbit-svg" viewBox="0 0 600 300" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+    <svg
+      className="orbit-svg"
+      style={{
+        top: -(pad + borderWidth),
+        left: -(pad + borderWidth),
+        width: svgW,
+        height: svgH,
+      }}
+      viewBox={`0 0 ${svgW} ${svgH}`}
+      aria-hidden="true"
+    >
       <defs>
         <filter id="ringGlow" x="-25%" y="-25%" width="150%" height="150%">
-          <feGaussianBlur stdDeviation="3.5" result="blur" />
+          <feGaussianBlur stdDeviation="3" result="blur" />
           <feMerge>
             <feMergeNode in="blur" />
             <feMergeNode in="SourceGraphic" />
@@ -117,64 +194,66 @@ function OrbitRing({ direction, activeColor, flipKey }) {
 
       {/* Brief expanding ripple when direction flips */}
       {flipKey > 0 && (
-        <ellipse
+        <rect
           key={`ripple-${flipKey}`}
           className="reverse-ripple-ring"
-          cx="300"
-          cy="150"
-          rx="290"
-          ry="140"
+          style={{ transformOrigin: `${svgW / 2}px ${svgH / 2}px` }}
+          x={rectX}
+          y={rectY}
+          width={rectW}
+          height={rectH}
+          rx={radius}
+          ry={radius}
           fill="none"
           stroke={strokeColor}
-          strokeWidth="6"
+          strokeWidth="5"
           filter="url(#ringGlow)"
         />
       )}
 
-      {/* Subtle soft base rail */}
-      <ellipse
-        cx="300"
-        cy="150"
-        rx="290"
-        ry="140"
+      {/* Subtle soft base rail aligned with the platform edge */}
+      <rect
+        x={rectX}
+        y={rectY}
+        width={rectW}
+        height={rectH}
+        rx={radius}
+        ry={radius}
         fill="none"
         stroke={strokeColor}
-        strokeOpacity="0.24"
-        strokeWidth="6"
+        strokeOpacity="0.22"
+        strokeWidth="5"
       />
 
-      {/* Animated marching-dash track gliding CW or CCW */}
-      <ellipse
-        cx="300"
-        cy="150"
-        rx="290"
-        ry="140"
+      {/* Animated marching dashes always march forward along orbitPath (CW or CCW) */}
+      <path
+        d={orbitPath}
         fill="none"
         stroke={strokeColor}
-        strokeOpacity="0.72"
+        strokeOpacity="0.78"
         strokeWidth="3.5"
         strokeDasharray="18 22"
         strokeLinecap="round"
-        className={dashClass}
+        className="orbit-dash-cw"
         filter="url(#ringGlow)"
       />
 
-      {/* High-contrast chevrons physically orbiting the table */}
+      {/* High-contrast chevrons physically traveling along the platform edge */}
       {Array.from({ length: arrowCount }).map((_, idx) => {
         const begin = `-${((idx / arrowCount) * dur).toFixed(2)}s`;
         return (
-          <g key={`${direction}-${idx}`} filter="url(#ringGlow)">
+          <g key={`${direction}-${rectW}-${rectH}-${idx}`} filter="url(#ringGlow)">
             <path
-              d="M -10 -8 L 8 0 L -10 8 L -5 0 Z"
+              d="M -10 -7.5 L 8 0 L -10 7.5 L -5 0 Z"
               fill={strokeColor}
               stroke="#0a1015"
-              strokeWidth="2.4"
+              strokeWidth="2.2"
               strokeLinejoin="round"
             />
             <path
-              d="M -5 -4 L 4 0 L -5 4 L -2.5 0 Z"
+              d="M -5 -3.8 L 4 0 L -5 3.8 L -2.5 0 Z"
               fill="#ffffff"
-              opacity="0.88"
+              opacity="0.9"
             />
             <animateMotion
               dur={`${dur}s`}
@@ -322,6 +401,7 @@ export default function GameTable({
   const [flipKey, setFlipKey] = useState(0);
   const prevDirectionRef = useRef(gameState.direction);
   const chatEndRef = useRef(null);
+  const feltOvalRef = useRef(null);
 
   useEffect(() => {
     if (prevDirectionRef.current !== gameState.direction) {
@@ -539,8 +619,9 @@ export default function GameTable({
                   </div>
                 )}
 
-                <div className="felt-oval">
+                <div className="felt-oval" ref={feltOvalRef}>
                   <OrbitRing
+                    containerRef={feltOvalRef}
                     direction={gameState.direction}
                     activeColor={activeColor}
                     flipKey={flipKey}
