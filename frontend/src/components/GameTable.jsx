@@ -398,10 +398,32 @@ export default function GameTable({
   const [swapCard, setSwapCard] = useState(null);
   const [chatInput, setChatInput] = useState("");
   const [mobileChatOpen, setMobileChatOpen] = useState(false);
+  const [dismissedChatLen, setDismissedChatLen] = useState(chat.length);
+  const [isCompactChat, setIsCompactChat] = useState(() =>
+    typeof window !== "undefined" ? window.matchMedia("(max-width: 1360px)").matches : false
+  );
   const [flipKey, setFlipKey] = useState(0);
   const prevDirectionRef = useRef(gameState.direction);
   const chatEndRef = useRef(null);
   const feltOvalRef = useRef(null);
+
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 1360px)");
+    const onChange = (e) => setIsCompactChat(e.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
+
+  const latestChatMsg =
+    isCompactChat && !mobileChatOpen && chat.length > dismissedChatLen
+      ? chat[chat.length - 1]
+      : null;
+
+  useEffect(() => {
+    if (!isCompactChat || mobileChatOpen || chat.length <= dismissedChatLen) return;
+    const timer = setTimeout(() => setDismissedChatLen(chat.length), 2000);
+    return () => clearTimeout(timer);
+  }, [chat.length, dismissedChatLen, isCompactChat, mobileChatOpen]);
 
   useEffect(() => {
     if (prevDirectionRef.current !== gameState.direction) {
@@ -513,7 +535,10 @@ export default function GameTable({
             <button
               type="button"
               className="btn btn-ghost chat-toggle-fab"
-              onClick={() => setMobileChatOpen((v) => !v)}
+              onClick={() => {
+                setDismissedChatLen(chat.length);
+                setMobileChatOpen((v) => !v);
+              }}
             >
               <ChatIcon size={14} /> Chat ({chat.length})
             </button>
@@ -522,6 +547,28 @@ export default function GameTable({
             </button>
           </div>
         </header>
+
+        {/* Top-right toast preview when chat is hidden and a new message arrives */}
+        {latestChatMsg && (
+          <button
+            key={chat.length}
+            type="button"
+            className="chat-toast"
+            onClick={() => {
+              setDismissedChatLen(chat.length);
+              setMobileChatOpen(true);
+            }}
+            aria-label={`New message from ${latestChatMsg.sender}: ${latestChatMsg.text}. Click to open chat.`}
+          >
+            <span className="chat-toast-icon">
+              <ChatIcon size={14} />
+            </span>
+            <span className="chat-toast-body">
+              <span className="chat-toast-sender">{latestChatMsg.sender}</span>
+              <span className="chat-toast-text">{latestChatMsg.text}</span>
+            </span>
+          </button>
+        )}
 
         {/* Main Arena */}
         <main className="game-main">
@@ -716,7 +763,10 @@ export default function GameTable({
           {mobileChatOpen && (
             <div
               className="chat-backdrop"
-              onClick={() => setMobileChatOpen(false)}
+              onClick={() => {
+                setDismissedChatLen(chat.length);
+                setMobileChatOpen(false);
+              }}
               aria-hidden="true"
             />
           )}
@@ -728,7 +778,10 @@ export default function GameTable({
               <button
                 type="button"
                 className="chat-close-btn"
-                onClick={() => setMobileChatOpen(false)}
+                onClick={() => {
+                  setDismissedChatLen(chat.length);
+                  setMobileChatOpen(false);
+                }}
                 aria-label="Close chat"
               >
                 ×

@@ -302,6 +302,10 @@ async def websocket_endpoint(websocket: WebSocket, room_code: str, player_name: 
     manager.connections[room_code][player_id] = websocket
 
     await websocket.send_json({"type": "joined", "player_id": player_id})
+    await websocket.send_json({
+        "type": "chat_history",
+        "messages": room.get("chat_history", [])[-50:],
+    })
     await manager.broadcast_state(room_code)
 
     try:
@@ -412,10 +416,14 @@ async def websocket_endpoint(websocket: WebSocket, room_code: str, player_name: 
                 elif action == "chat_message":
                     text = str(data.get("text", "")).strip()
                     if text:
+                        msg = {"sender": player_name, "text": text[:200]}
+                        history = room.setdefault("chat_history", [])
+                        history.append(msg)
+                        if len(history) > 50:
+                            del history[:-50]
                         await manager.broadcast_event(room_code, {
                             "type": "chat",
-                            "sender": player_name,
-                            "text": text[:200],
+                            **msg,
                         })
 
             except ValueError as err:
