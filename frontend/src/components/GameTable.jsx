@@ -404,7 +404,7 @@ export default function GameTable({
   );
   const [flipKey, setFlipKey] = useState(0);
   const prevDirectionRef = useRef(gameState.direction);
-  const chatEndRef = useRef(null);
+  const chatListRef = useRef(null);
   const feltOvalRef = useRef(null);
 
   useEffect(() => {
@@ -433,8 +433,11 @@ export default function GameTable({
   }, [gameState.direction]);
 
   useEffect(() => {
-    chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [chat.length, mobileChatOpen]);
+    const el = chatListRef.current;
+    if (el) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [chat, mobileChatOpen]);
 
   const isMyTurn = gameState.current_turn === playerId;
   const isHost = gameState.host_id === playerId;
@@ -787,7 +790,7 @@ export default function GameTable({
                 ×
               </button>
             </div>
-            <div className="chat-messages">
+            <div className="chat-messages" ref={chatListRef}>
               {chat.length === 0 ? (
                 <div className="chat-empty">No messages yet. Say hi to the table!</div>
               ) : (
@@ -798,7 +801,6 @@ export default function GameTable({
                   </div>
                 ))
               )}
-              <div ref={chatEndRef} />
             </div>
             <form onSubmit={handleSendChat} className="chat-form">
               <input

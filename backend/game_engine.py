@@ -128,7 +128,6 @@ def create_room(
         "winner": None,
         "event_seq": 0,
         "events": [],
-        "chat_history": [],  # last 50 {"sender": str, "text": str} messages
         "uno_windows": {},  # player_id -> {"token": str, "deadline": float}
         "uno_called": set(),  # players who safely called UNO while at 1 card
     }

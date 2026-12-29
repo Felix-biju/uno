@@ -56,8 +56,6 @@ export function useGame() {
         setPlayerId(msg.player_id);
       } else if (msg.type === "state_update") {
         setGameState(msg.payload);
-      } else if (msg.type === "chat_history") {
-        setChat(Array.isArray(msg.messages) ? msg.messages.slice(-50) : []);
       } else if (msg.type === "chat") {
         setChat((prev) => [...prev.slice(-49), { sender: msg.sender, text: msg.text }]);
       } else if (msg.type === "kicked") {
